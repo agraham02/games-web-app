@@ -259,6 +259,13 @@ export class RoomRuntime {
     return this.room.code;
   }
 
+  /** A humans-only game is on: the room is kept, empty or not, for the
+   * people whose chips are in it. */
+  get waitsForPeople(): boolean {
+    const game = this.room.game;
+    return game !== null && gameEntry(game.gameId).humansOnly === true;
+  }
+
   get hasGame(): boolean {
     return this.session !== null;
   }
@@ -1064,6 +1071,7 @@ export class RoomRuntime {
       seatNames,
       botSeats,
       ...(definition.undoable ? { canUndo: session.canUndo } : {}),
+      ...(definition.timed ? { serverNow: this.clock.now() } : {}),
       lastAction: safeLastAction(frame.lastAction, truthAfter),
       ...this.moveTagsFor(viewer),
     };

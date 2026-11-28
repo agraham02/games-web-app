@@ -707,6 +707,24 @@ describe("seats, presence and bots", () => {
     expect(openSeats(r)).toContain(seat);
   });
 
+  it("keeps a humans-only game waiting, however many are away, until no seat is anybody's", () => {
+    let r = started(["Sam"]);
+    // The same table, playing Poker Chips: there is no bot to play on, and
+    // the game is everybody's chips.
+    r = { ...r, game: { ...r.game!, gameId: "pokerchips" } };
+    r = ok(r, { t: "setConnected", connected: false }, { actor: "s-0", now: 30 });
+    r = ok(r, { t: "setConnected", connected: false }, { actor: LEADER, now: 31 });
+    expect(r.game).not.toBeNull();
+    r = ok(r, { t: "setConnected", connected: true }, { actor: LEADER, now: 32 });
+    r = ok(r, { t: "exitGame" }, { actor: LEADER, now: 33 });
+    expect(r.game, "stepping away to the lobby is not ending it").not.toBeNull();
+    // Somebody leaving the room gives up their seat; the last one ends it.
+    r = ok(r, { t: "leave" }, { actor: "s-0", now: 34 });
+    expect(r.game).not.toBeNull();
+    const last = applyCommand(r, { t: "leave" }, { actor: r.leader, now: 35 });
+    expect(last.ok && last.room.game).toBeNull();
+  });
+
   it("ends the game once no seat has a live human left", () => {
     const r = started();
     const first = applyCommand(r, { t: "exitGame" }, { actor: LEADER, now: 10 });

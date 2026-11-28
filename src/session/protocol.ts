@@ -287,6 +287,9 @@ export interface FrameView {
   botSeats: SeatId[];
   /** In a game that allows undo: whether there is a move to take back. */
   canUndo?: boolean;
+  /** In a `timed` game: the server's clock as this frame was built, so a
+   * screen can count down from times in the state. */
+  serverNow?: number;
   /**
    * The move that produced this frame, for a screen that needs to show
    * WHAT just happened rather than only its effect — LRC's dice overlay

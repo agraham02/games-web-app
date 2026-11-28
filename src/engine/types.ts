@@ -878,7 +878,15 @@ export interface GameDefinition<S, A> {
    * The piece SET must not change between rounds — `pieces()` is called
    * once and cached.
    */
-  startRound?(state: S, rng: Rng): ReduceResult<S>;
+  startRound?(state: S, rng: Rng, now?: number): ReduceResult<S>;
+
+  /**
+   * The game keeps time (Poker Chips' blind timer): the driver says what time
+   * it is when it deals (`startRound`'s `now`) and when it makes a table
+   * move (`admin.reduce`'s), and a room's frames carry the server's clock so
+   * a screen can count down. Reducing a seat's move never needs the time.
+   */
+  timed?: boolean;
 
   /**
    * True between a round ending and `startRound` being called again.
@@ -902,7 +910,7 @@ export interface GameDefinition<S, A> {
    */
   admin?: {
     validate(state: S, action: unknown): string | null;
-    reduce(state: S, action: unknown): ReduceResult<S>;
+    reduce(state: S, action: unknown, now?: number): ReduceResult<S>;
     /**
      * The seat a move is made on behalf of, when it is one — a leader
      * folding for a player whose phone died. The driver refuses it while

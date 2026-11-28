@@ -186,6 +186,7 @@ export const GAMES: Record<GameId, GameEntry> = {
         bigBlind: s.bigBlind as number,
         ante: s.ante as number,
         rebuys: s.rebuys as boolean,
+        blindMinutes: s.blindMinutes as number,
       }),
   },
 

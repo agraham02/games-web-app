@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { TestClock } from "@/session/clock";
 import { PROTOCOL_VERSION, type FrameView, type ServerMessage } from "@/session/protocol";
 import type { ChipsState } from "@/games/pokerchips/types";
-import { RoomRegistry } from "./RoomRegistry";
+import { ABSENT_TABLE_TTL_MS, EMPTY_ROOM_TTL_MS, RoomRegistry } from "./RoomRegistry";
 import type { Connection } from "./RoomRuntime";
 import { makePeer, Router, type Peer } from "./router";
 
@@ -48,19 +48,19 @@ describe("Poker Chips in a room", () => {
   const send = (peer: Peer, message: unknown) => router.onMessage(peer, JSON.stringify(message));
 
   /** Ada (leader), Bo and Cy at a three-handed table. */
-  function table() {
+  function table(settings: Record<string, unknown> = {}) {
     const ada = peerFor("ada");
     send(ada.peer, { t: "createRoom", name: "Ada" });
     const code = ada.conn.last("room")!.room.code;
     // Alone in the room: one row, never a bot beside them.
-    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" });
+    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings, seats: 6, difficulty: "steady" });
     expect(ada.conn.last("room")!.room.seatPlan).toEqual([registry.sessionFor("ada")]);
     const bo = peerFor("bo");
     send(bo.peer, { t: "joinRoom", code, name: "Bo" });
     const cy = peerFor("cy");
     send(cy.peer, { t: "joinRoom", code, name: "Cy" });
     // The lobby lays out exactly the people here, with no bot rows.
-    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" });
+    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings, seats: 6, difficulty: "steady" });
     expect(ada.conn.last("room")!.room.seats).toBe(3);
     send(ada.peer, { t: "startGame" });
     const people = { ada, bo, cy };
@@ -71,7 +71,7 @@ describe("Poker Chips in a room", () => {
       const seat = frameOf(ada).currentSeat;
       return Object.values(people).find((p) => frameOf(p).seat === seat)!;
     };
-    return { ...people, frameOf, stateOf, onTurn };
+    return { ...people, code, frameOf, stateOf, onTurn };
   }
 
   it("seats everyone here and nobody else", () => {
@@ -147,5 +147,39 @@ describe("Poker Chips in a room", () => {
     expect(t.stateOf(t.ada).phase).toBe("handOver");
     send(t.ada.peer, { t: "nextRound" });
     expect(t.stateOf(t.ada).hand).toBe(2);
+  });
+
+  it("keeps the table when every phone drops, and gives it back", () => {
+    const t = table();
+    const before = t.stateOf(t.ada).stacks;
+    for (const p of [t.ada, t.bo, t.cy]) router.onClose(p.peer);
+    // Long past the point an ordinary game would have ended and been reaped.
+    clock.advance(EMPTY_ROOM_TTL_MS * 10);
+    expect(registry.get(t.code)?.room.game).toBeTruthy();
+    // The host stays awake for it.
+    expect(registry.keepsServerAwake()).toBe(true);
+
+    const back = peerFor("bo");
+    const frame = back.conn.last("frame")!.frame as FrameView;
+    expect((frame.state as ChipsState).stacks).toEqual(before);
+  });
+
+  it("lets the room go once nobody has come back for an hour", () => {
+    const t = table();
+    for (const p of [t.ada, t.bo, t.cy]) router.onClose(p.peer);
+    clock.advance(ABSENT_TABLE_TTL_MS + 1);
+    expect(registry.get(t.code)).toBeNull();
+    expect(registry.keepsServerAwake()).toBe(false);
+  });
+
+  it("carries the server clock, and raises the blinds from it", () => {
+    const t = table({ blindMinutes: 10, bigBlind: 10 });
+    expect(t.frameOf(t.ada).serverNow).toBe(clock.now());
+    clock.advance(11 * 60_000);
+    send(t.onTurn().peer, { t: "action", action: { t: "fold" } });
+    send(t.onTurn().peer, { t: "action", action: { t: "fold" } });
+    send(t.ada.peer, { t: "nextRound" });
+    expect(t.stateOf(t.ada).bigBlind).toBe(20);
+    expect(t.frameOf(t.ada).serverNow).toBe(clock.now());
   });
 });

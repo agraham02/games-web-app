@@ -93,6 +93,8 @@ export function logLine(entry: ChipsLogEntry, name: (seat: SeatId) => string): s
       return `${name(entry.seat)} ${entry.out ? "sat out" : "sat back in"}`;
     case "pause":
       return entry.paused ? "The table was paused" : "Play resumed";
+    case "blinds":
+      return `Blinds went up to ${entry.smallBlind}/${entry.bigBlind}${entry.ante > 0 ? `, ante ${entry.ante}` : ""}`;
   }
   return "";
 }

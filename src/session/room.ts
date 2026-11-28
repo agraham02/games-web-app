@@ -545,6 +545,13 @@ function clearIdle(room: Room, session: SessionId): Room {
 /**
  * Ends a running game once no seat has a live human in it.
  *
+ * A humans-only game (Poker Chips) is the exception: there is no bot table to
+ * play on without anybody, and it is the only record of everyone's chips. A
+ * lost WiFi network, or two phones locking at a heads-up table, must not wipe
+ * a night's stacks, so it waits however many are away and ends only once no
+ * seat belongs to anybody. How long an empty room is kept for it is the
+ * registry's (`ABSENT_TABLE_TTL_MS`).
+ *
  * Checked after every command that can change who is where, rather than on
  * a timer, because "everybody left" can be reached from a disconnect, a
  * back-out, a kick or a leave, and a bot table playing on to a winner in an
@@ -552,7 +559,11 @@ function clearIdle(room: Room, session: SessionId): Room {
  */
 function endIfAllBots(room: Room, effects: RoomEffect[], why = "Everyone left — game ended"): Room {
   if (!room.game) return room;
-  for (let i = 0; i < room.game.seats; i++) if (isSeatLive(room, i)) return room;
+  if (gameEntry(room.game.gameId).humansOnly) {
+    if (room.game.seatOwner.some((owner) => owner !== null)) return room;
+  } else {
+    for (let i = 0; i < room.game.seats; i++) if (isSeatLive(room, i)) return room;
+  }
   effects.push({ t: "stopSession", reason: "all-bots" });
   effects.push({ t: "notice", text: why });
   return { ...room, game: null };

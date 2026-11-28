@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   // Keeps a free host from sleeping under a game in progress. See the file.
   const awakeUrl = keepAwakeUrl(process.env);
   const keepAwake = awakeUrl
-    ? new KeepAwake({ url: awakeUrl, hasPeople: () => registry.hasConnections() })
+    ? new KeepAwake({ url: awakeUrl, hasPeople: () => registry.keepsServerAwake() })
     : null;
   keepAwake?.start();
   if (awakeUrl) log.info("keep-awake enabled", { event: "keep-awake", url: awakeUrl });
