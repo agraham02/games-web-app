@@ -24,7 +24,8 @@ import {
   potTotal,
   seatHoleCards,
 } from "@/games/poker/state";
-import { bestOfSeven, describeBest, HAND_CATEGORY_INFO, type HandCategory } from "@/games/poker/hand";
+import { bestOfSeven, describeBest, type HandCategory } from "@/games/poker/hand";
+import { HandRankingsIntro, HandRankingsList, PokerGlossary } from "@/ui/poker/HandRankings";
 import type { PokerAction, PokerState } from "@/games/poker/types";
 import { TRANSITIONS } from "@/motion/presets";
 import { InfoSheet } from "@/ui/disclosure";
@@ -791,26 +792,8 @@ function HandRankingsSheet({
   return (
     // From the right, where the Hands button sits.
     <InfoSheet open={open} title="Hand rankings" onClose={onClose} side="right">
-      <ul className="flex flex-col gap-1.5">
-        {HAND_CATEGORY_INFO.map((entry) => {
-          const highlighted = entry.category === current;
-          return (
-            <li
-              key={entry.category}
-              className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2 ${
-                highlighted ? "bg-brass-400/20 ring-1 ring-brass-400/50" : "bg-bone-50/4"
-              }`}
-            >
-              <span
-                className={`text-sm font-semibold ${highlighted ? "text-brass-300" : "text-bone-100"}`}
-              >
-                {entry.name}
-              </span>
-              <span className="text-right text-[11px] text-bone-400">{entry.example}</span>
-            </li>
-          );
-        })}
-      </ul>
+      <HandRankingsIntro />
+      <HandRankingsList current={current} />
       {current === null ? (
         <p className="mt-3 text-center text-[11px] text-bone-500">
           Your current hand highlights here once the flop is dealt.
@@ -818,28 +801,7 @@ function HandRankingsSheet({
       ) : null}
 
       {/* Reference, so always here rather than behind the Hints setting. */}
-      <h4 className="mt-5 mb-2 font-display text-[13px] tracking-wide text-brass-300">Table words</h4>
-      <dl className="flex flex-col gap-1.5">
-        {GLOSSARY.map(([term, meaning]) => (
-          <div key={term} className="rounded-lg bg-bone-50/4 px-3 py-2">
-            <dt className="text-sm font-semibold text-bone-100">{term}</dt>
-            <dd className="text-[11px] text-bone-400">{meaning}</dd>
-          </div>
-        ))}
-      </dl>
+      <PokerGlossary />
     </InfoSheet>
   );
 }
-
-/** Plain-words meanings for the words a poker table uses without explaining. */
-const GLOSSARY: ReadonlyArray<readonly [string, string]> = [
-  ["Dealer (D)", "Marks who deals this hand. It moves one seat each hand, and whoever holds it acts last after the flop."],
-  ["Small blind (SB) and big blind (BB)", "The two players left of the dealer must put chips in before seeing their cards, so every hand has something to win."],
-  ["Current bet", "What everyone still in has to have put in this round. Each round — before the flop, the flop, the turn, the river — starts again at nothing."],
-  ["Check", "Stay in without putting chips in. Only possible when nobody has bet this round."],
-  ["Call", "Put in just enough to match the current bet."],
-  ["Bet / Raise to", "Put chips in, or more than the current bet; everyone else must match it or fold."],
-  ["Fold", "Give up the hand. You lose what you have already put in, but nothing more."],
-  ["All in", "Putting in every chip you have. You can only win as much from each player as you put in yourself."],
-  ["Side pot", "When someone is all in, the chips they could not match go into a separate pot they cannot win."],
-];

@@ -43,9 +43,11 @@ export interface NumberStepperProps {
   /**
    * `sm` for a stepper that has to share a row with other controls — a
    * setup screen has the height for the big number, a betting bar that
-   * must fit between the board and the hand does not.
+   * must fit between the board and the hand does not. `lg` for the one
+   * number a screen is about (Poker Chips' bet), with buttons a thumb
+   * cannot miss.
    */
-  size?: "md" | "sm";
+  size?: "lg" | "md" | "sm";
   /**
    * Tapping the number turns it into a field to type any value in range.
    * For a figure the buttons cannot reach every value of in sensible time:
@@ -76,6 +78,7 @@ export function NumberStepper({
   snap = false,
 }: NumberStepperProps) {
   const small = size === "sm";
+  const large = size === "lg";
   const lower = snap ? Math.ceil(value / step) * step - step : value - step;
   const higher = snap ? Math.floor(value / step) * step + step : value + step;
   // What is being typed, while the number is a field; null when it is not.
@@ -91,12 +94,12 @@ export function NumberStepper({
     if (Number.isFinite(typed)) onChange(Math.min(max, Math.max(min, typed)));
     setDraft(null);
   };
-  const figure = `tnum min-w-[2ch] px-1 text-center font-title ${small ? "text-3xl" : "text-5xl"} font-light text-brass-200`;
+  const figure = `tnum min-w-[2ch] px-1 text-center font-title ${small ? "text-3xl" : large ? "text-6xl" : "text-5xl"} font-light text-brass-200`;
   const button =
-    `flex ${small ? "h-9 w-9" : "h-11 w-11"} shrink-0 items-center justify-center rounded-full bg-bone-50/6 text-xl font-bold text-bone-100 ring-1 ring-bone-50/14 hover:bg-brass-400/15 hover:text-brass-300 disabled:pointer-events-none disabled:opacity-30`;
+    `flex ${small ? "h-9 w-9 text-xl" : large ? "h-14 w-14 text-3xl" : "h-11 w-11 text-xl"} shrink-0 items-center justify-center rounded-full bg-bone-50/6 font-bold text-bone-100 ring-1 ring-bone-50/14 hover:bg-brass-400/15 hover:text-brass-300 disabled:pointer-events-none disabled:opacity-30`;
 
   return (
-    <div className="flex items-center justify-center gap-3">
+    <div className={`flex items-center justify-center ${large ? "gap-5" : "gap-3"}`}>
       <button
         type="button"
         onClick={() => onChange(Math.max(min, lower))}

@@ -18,21 +18,36 @@ import type { Card, Rank } from "@/games/_shared/cards";
  * straight flush (`ranks: [14]`) — it needs no category of its own. */
 export type HandCategory = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
-/** High to low — the order a reference list should read in. */
+/**
+ * High to low — the order a reference list should read in. `meaning` is
+ * one plain sentence; `example` is five cards that make the hand, as card
+ * ids (`SA` is the ace of spades, `H10` the ten of hearts).
+ */
 export const HAND_CATEGORY_INFO: ReadonlyArray<{
   category: HandCategory;
   name: string;
-  example: string;
+  meaning: string;
+  example: readonly string[];
 }> = [
-  { category: 8, name: "Straight Flush", example: "Five sequential cards, one suit" },
-  { category: 7, name: "Four of a Kind", example: "Four cards of the same rank" },
-  { category: 6, name: "Full House", example: "Three of a kind plus a pair" },
-  { category: 5, name: "Flush", example: "Five cards of the same suit" },
-  { category: 4, name: "Straight", example: "Five sequential cards, any suits" },
-  { category: 3, name: "Three of a Kind", example: "Three cards of the same rank" },
-  { category: 2, name: "Two Pair", example: "Two separate pairs" },
-  { category: 1, name: "Pair", example: "Two cards of the same rank" },
-  { category: 0, name: "High Card", example: "No pair or better" },
+  {
+    category: 8,
+    name: "Straight Flush",
+    meaning: "Five in a row, all one suit. Ace-high is a royal flush.",
+    example: ["H9", "H8", "H7", "H6", "H5"],
+  },
+  { category: 7, name: "Four of a Kind", meaning: "Four cards of the same rank.", example: ["SQ", "HQ", "DQ", "CQ", "S7"] },
+  { category: 6, name: "Full House", meaning: "Three of one rank and a pair.", example: ["SK", "HK", "DK", "C4", "H4"] },
+  { category: 5, name: "Flush", meaning: "Five of one suit, in any order.", example: ["DA", "DJ", "D8", "D6", "D2"] },
+  {
+    category: 4,
+    name: "Straight",
+    meaning: "Five in a row, any suits. An ace can start or end it.",
+    example: ["C10", "D9", "S8", "H7", "C6"],
+  },
+  { category: 3, name: "Three of a Kind", meaning: "Three cards of the same rank.", example: ["S7", "H7", "D7", "CK", "S2"] },
+  { category: 2, name: "Two Pair", meaning: "Two pairs of different ranks.", example: ["SJ", "DJ", "C5", "H5", "SA"] },
+  { category: 1, name: "Pair", meaning: "Two cards of the same rank.", example: ["H10", "S10", "CA", "D8", "S3"] },
+  { category: 0, name: "High Card", meaning: "None of the above: the highest card plays.", example: ["SA", "DJ", "C8", "H5", "S2"] },
 ];
 
 export interface HandValue {

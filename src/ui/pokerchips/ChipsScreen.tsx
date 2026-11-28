@@ -23,7 +23,7 @@
  */
 
 import { useRef, useState } from "react";
-import { History, Settings as SettingsIcon, SlidersHorizontal } from "lucide-react";
+import { History, ListOrdered, Settings as SettingsIcon, SlidersHorizontal } from "lucide-react";
 import type { SeatId } from "@/engine/types";
 import { stageLabel, undoPreview } from "@/games/pokerchips/describe";
 import type { ChipsAction, ChipsAdminAction, ChipsState } from "@/games/pokerchips/types";
@@ -40,7 +40,7 @@ import {
   StatusLine,
   type NameOf,
 } from "./pieces";
-import { HistorySheet, ToolsSheet } from "./sheets";
+import { HandRankingsSheet, HistorySheet, ToolsSheet } from "./sheets";
 
 /** A second press inside this long is a double tap, not a second decision. */
 const DOUBLE_TAP_MS = 500;
@@ -103,6 +103,7 @@ export function ChipsScreen({
 }: ChipsScreenProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [rankingsOpen, setRankingsOpen] = useState(false);
 
   // One press per position. On a slow connection a second tap would be taken
   // as the NEXT decision (checking the flop you meant to check once before
@@ -172,14 +173,25 @@ export function ChipsScreen({
     <p className="py-2 text-center text-sm text-bone-400">You are watching.</p>
   );
 
-  const historyButton = (
-    <button
-      type="button"
-      onClick={() => setHistoryOpen(true)}
-      className="text-link inline-flex items-center gap-1.5 self-center py-1"
-    >
-      <History size={13} aria-hidden /> Hand history
-    </button>
+  // The two references, side by side under the players: which hand beats
+  // which (real cards are on the table), and what has happened tonight.
+  const references = (
+    <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 self-center">
+      <button
+        type="button"
+        onClick={() => setRankingsOpen(true)}
+        className="text-link inline-flex min-h-9 items-center gap-1.5"
+      >
+        <ListOrdered size={13} aria-hidden /> Hand rankings
+      </button>
+      <button
+        type="button"
+        onClick={() => setHistoryOpen(true)}
+        className="text-link inline-flex min-h-9 items-center gap-1.5"
+      >
+        <History size={13} aria-hidden /> Hand history
+      </button>
+    </div>
   );
 
   return (
@@ -231,7 +243,7 @@ export function ChipsScreen({
           </div>
           <div className="flex min-w-0 flex-col justify-center gap-3">
             {seats}
-            {historyButton}
+            {references}
           </div>
         </div>
       ) : (
@@ -243,7 +255,7 @@ export function ChipsScreen({
             {pot}
             {status}
             {seats}
-            {historyButton}
+            {references}
           </div>
           {/* Never so tall (nine names to pick a winner from) that the
               table above it is gone: it scrolls inside itself instead. */}
@@ -255,6 +267,7 @@ export function ChipsScreen({
         </div>
       )}
 
+      <HandRankingsSheet open={rankingsOpen} onClose={() => setRankingsOpen(false)} />
       <HistorySheet open={historyOpen} onClose={() => setHistoryOpen(false)} state={state} name={name} />
       {runsTable ? (
         <ToolsSheet

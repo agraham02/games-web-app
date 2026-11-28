@@ -19,6 +19,7 @@ import type { ChipsAction, ChipsAdminAction, ChipsState } from "@/games/pokerchi
 import { BetControls } from "@/ui/poker/BetControls";
 import { AnimatedNumber } from "@/ui/primitives/AnimatedNumber";
 import { Button } from "@/ui/primitives/Button";
+import { useMediaQuery } from "@/ui/useMediaQuery";
 
 export const chips = (n: number) => Math.round(n).toLocaleString();
 
@@ -270,6 +271,8 @@ export function HeroPanel({
   const legal = canAct ? legalActions(state, seat) : [];
   const has = (t: ChipsAction["t"]) => legal.some((a) => a.t === t);
   const range = has("bet") || has("raise") ? betRange(state, seat) : null;
+  // The `short:` breakpoint: a phone on its side.
+  const short = useMediaQuery("(max-height: 559.98px)");
 
   return (
     <div className="flex flex-col gap-3 short:gap-2">
@@ -303,6 +306,7 @@ export function HeroPanel({
           stack={stack}
           pot={potShowing(state)}
           bigBlind={state.bigBlind}
+          compact={short}
           onAction={onAction}
         />
       ) : null}

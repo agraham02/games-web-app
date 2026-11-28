@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCard } from "@/games/_shared/cards";
-import { bestOfSeven, compareHandValues, describeBest, evaluateFive, pokerRank } from "./hand";
+import { bestOfSeven, compareHandValues, describeBest, evaluateFive, HAND_CATEGORY_INFO, pokerRank } from "./hand";
 
 function hand(ids: string[]) {
   return ids.map(parseCard);
@@ -156,5 +156,18 @@ describe("describeHand / describeBest", () => {
   it("takes the best five of seven", () => {
     // The reported river: A♣ 2♥ on 9♠ 8♣ K♣ 10♣ 10♥.
     expect(describeBest(cards("CA", "H2", "S9", "C8", "CK", "C10", "H10"))).toBe("Pair of 10s");
+  });
+});
+
+describe("HAND_CATEGORY_INFO", () => {
+  // The rankings sheet shows these cards as each hand's example, so each
+  // must actually BE that hand — a wrong example teaches the wrong rule.
+  it.each(HAND_CATEGORY_INFO.map((e) => [e.name, e] as const))("%s's example makes that hand", (_, entry) => {
+    expect(entry.example).toHaveLength(5);
+    expect(evaluateFive(entry.example.map(parseCard)).category).toBe(entry.category);
+  });
+
+  it("lists every hand once, best first", () => {
+    expect(HAND_CATEGORY_INFO.map((e) => e.category)).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0]);
   });
 });

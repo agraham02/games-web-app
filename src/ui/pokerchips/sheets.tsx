@@ -1,6 +1,6 @@
 "use client";
 
-/** Poker Chips' two sheets: the leader's table tools, and the hand history. */
+/** Poker Chips' sheets: the leader's table tools, the hand history, and which hand beats which. */
 
 import { useState } from "react";
 import type { SeatId } from "@/engine/types";
@@ -8,9 +8,25 @@ import { handHistory, undoPreview } from "@/games/pokerchips/describe";
 import { MAX_STACK, validateAdmin } from "@/games/pokerchips/rules";
 import type { ChipsAdminAction, ChipsState } from "@/games/pokerchips/types";
 import { InfoSheet } from "@/ui/disclosure";
+import { HandRankingsIntro, HandRankingsList, PokerGlossary } from "@/ui/poker/HandRankings";
 import { Button } from "@/ui/primitives/Button";
 import { NumberStepper } from "@/ui/primitives/NumberStepper";
 import { chips, type NameOf } from "./pieces";
+
+/**
+ * The hands, best first, with an example of each. The cards are real and on
+ * the table, so nothing is lit: this is the list to settle "does a flush
+ * beat a straight?" with.
+ */
+export function HandRankingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <InfoSheet open={open} title="Hand rankings" onClose={onClose} side="right">
+      <HandRankingsIntro />
+      <HandRankingsList />
+      <PokerGlossary />
+    </InfoSheet>
+  );
+}
 
 export function HistorySheet({
   open,

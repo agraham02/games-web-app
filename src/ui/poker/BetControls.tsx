@@ -1,16 +1,27 @@
 "use client";
 
 /**
- * A no-limit betting bar, for any game that bets chips: Fold · Check or
- * Call · Bet or Raise · All in, with a stepper and quick sizes for the bet.
+ * A no-limit betting bar, for any game that bets chips.
+ *
+ * Laid out by importance (the user, 2026-11-28: "steppers … and then
+ * secondary fold and check buttons"):
+ *
+ *  1. the amount you would bet, large, with − and + either side of it;
+ *  2. quick sizes for it (½ pot, Pot, All in), small;
+ *  3. ONE primary button that bets that amount, saying the amount;
+ *  4. Fold and Check (or Call) under it, quieter, side by side.
+ *
+ * So the number you are choosing and the button that commits it sit
+ * together, and nothing has to be opened first to bet. A seat that cannot
+ * bet or raise (it can only call, or call all in) has no amount to choose:
+ * there Check or Call is the main button and Fold sits beside it.
  *
  * Plain numbers in, one action out. It knows nothing about cards or about
- * which game it is in, so Poker Chips (and, next, digital Poker's own panel)
- * can share it. The figures it needs are the betting engine's
- * (`_shared/holdemBetting.ts`); the caller works them out.
+ * which game it is in; the figures are the betting engine's
+ * (`_shared/holdemBetting.ts`), worked out by the caller.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { BetAction } from "@/games/_shared/holdemBetting";
 import { NumberStepper } from "@/ui/primitives/NumberStepper";
 
@@ -40,11 +51,12 @@ export interface BetControlsProps {
   stack: number;
   pot: number;
   bigBlind: number;
+  /** A phone on its side: the same bar, in less height. */
+  compact?: boolean;
   onAction: (action: BarAction) => void;
 }
 
-/** How long an armed All in waits for its second tap. */
-const ARM_MS = 3000;
+const n = (v: number) => v.toLocaleString();
 
 export function BetControls({
   canFold,
@@ -56,116 +68,92 @@ export function BetControls({
   stack,
   pot,
   bigBlind,
+  compact = false,
   onAction,
 }: BetControlsProps) {
-  const [sizing, setSizing] = useState(false);
   const [amount, setAmount] = useState(range?.min ?? 0);
-  // All in is a real-money-sized tap on a phone: it takes two. The first
-  // arms it, and it disarms itself if the second does not come.
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), ARM_MS);
-    return () => clearTimeout(t);
-  }, [armed]);
-
   const callAllIn = canCall && toCall >= stack;
+  const allIn = range !== null && amount >= range.max;
+
+  const primary = `flex w-full flex-col items-center justify-center rounded-2xl bg-linear-to-b from-brass-300 to-brass-500 px-4 font-extrabold text-felt-950 shadow-e2 hover:from-brass-200 hover:to-brass-400 active:from-brass-400 active:to-brass-500 ${compact ? "min-h-12 py-1.5" : "min-h-16 py-2"}`;
+  const secondary = `flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl bg-bone-50/6 px-2 text-base font-semibold text-bone-200 ring-1 ring-bone-50/16 hover:bg-bone-50/12 hover:text-bone-50 active:bg-bone-50/16 ${compact ? "min-h-11 py-1" : "min-h-13 py-2"}`;
+
+  const fold = canFold ? (
+    <button type="button" onClick={() => onAction({ t: "fold" })} className={secondary}>
+      Fold
+    </button>
+  ) : null;
+  const checkOrCall = (style: string) =>
+    canCheck ? (
+      <button type="button" onClick={() => onAction({ t: "check" })} className={style}>
+        Check
+      </button>
+    ) : canCall ? (
+      <button type="button" onClick={() => onAction({ t: "call" })} className={style}>
+        <span className="tnum">Call {n(toCall)}</span>
+        {callAllIn ? <span className="text-[11px] font-bold opacity-80">all in</span> : null}
+      </button>
+    ) : null;
+
+  // Nothing to size: call (or check) is the decision, fold the other one.
+  if (!range) {
+    return (
+      <div className="flex w-full flex-col gap-2">
+        {checkOrCall(primary + " text-lg")}
+        {fold ? <div className="flex gap-2">{fold}</div> : null}
+      </div>
+    );
+  }
+
   const Verb = verb === "bet" ? "Bet" : "Raise to";
-
-  // Every choice the same size and weight: the button you are shown first
-  // is not the one you are being told to press.
-  const choice =
-    "flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl bg-bone-50/8 px-2 py-2.5 text-base font-bold text-bone-100 ring-1 ring-bone-50/18 hover:bg-brass-400/15 hover:text-brass-300 active:bg-brass-400/20 short:min-h-11 short:py-1.5";
-
   return (
-    <div className="flex w-full flex-col gap-3">
-      {sizing && range ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl bg-felt-950/50 p-3 ring-1 ring-bone-50/8">
-          <NumberStepper
-            value={amount}
-            min={range.min}
-            max={range.max}
-            step={bigBlind}
-            snap
-            editable
-            onChange={setAmount}
-            label="chips"
-            format={(v) => v.toLocaleString()}
-          />
-          <div className="flex w-full gap-2">
-            {betPresets(pot, range).map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => setAmount(preset.to)}
-                className="min-h-10 flex-1 rounded-full bg-bone-50/6 px-3 text-xs font-bold text-bone-300 ring-1 ring-bone-50/14 hover:bg-brass-400/15 hover:text-brass-300"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex w-full gap-2">
-            <button type="button" onClick={() => setSizing(false)} className={choice}>
-              Back
-            </button>
+    <div className={`flex w-full flex-col ${compact ? "gap-1.5" : "gap-2.5"}`}>
+      <div className="flex flex-col items-center gap-2">
+        <NumberStepper
+          value={amount}
+          min={range.min}
+          max={range.max}
+          step={bigBlind}
+          snap
+          editable
+          onChange={setAmount}
+          label="chips"
+          format={n}
+          size={compact ? "sm" : "lg"}
+        />
+        <div className="flex w-full justify-center gap-2">
+          {betPresets(pot, range).map((preset) => (
             <button
+              key={preset.label}
               type="button"
-              onClick={() => onAction(verb === "bet" ? { t: "bet", to: amount } : { t: "raise", to: amount })}
-              className={`${choice} bg-brass-400/18 text-brass-200 ring-brass-400/50`}
+              aria-pressed={amount === preset.to}
+              onClick={() => setAmount(preset.to)}
+              className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ring-1 ${
+                amount === preset.to
+                  ? "bg-brass-400/18 text-brass-200 ring-brass-400/60"
+                  : "bg-bone-50/4 text-bone-300 ring-bone-50/12 hover:bg-brass-400/12 hover:text-brass-300"
+              }`}
             >
-              <span className="tnum">
-                {Verb} {amount.toLocaleString()}
-              </span>
-              {amount >= range.max ? <span className="text-[11px] font-semibold text-warn">all in</span> : null}
+              {preset.label}
             </button>
-          </div>
+          ))}
         </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-2">
-          {canFold ? (
-            <button type="button" onClick={() => onAction({ t: "fold" })} className={choice}>
-              Fold
-            </button>
-          ) : null}
-          {canCheck ? (
-            <button type="button" onClick={() => onAction({ t: "check" })} className={choice}>
-              Check
-            </button>
-          ) : null}
-          {canCall ? (
-            <button type="button" onClick={() => onAction({ t: "call" })} className={choice}>
-              <span className="tnum">Call {toCall.toLocaleString()}</span>
-              {callAllIn ? <span className="text-[11px] font-semibold text-warn">all in</span> : null}
-            </button>
-          ) : null}
-          {range ? (
-            <button
-              type="button"
-              onClick={() => {
-                setAmount(range.min);
-                setSizing(true);
-              }}
-              className={choice}
-            >
-              {verb === "bet" ? "Bet…" : "Raise…"}
-            </button>
-          ) : null}
-          {range ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (!armed) return setArmed(true);
-                setArmed(false);
-                onAction({ t: "allIn" });
-              }}
-              // Beside Raise when that leaves no gap, across the row when it does.
-              className={`${choice} ${[canFold, canCheck, canCall, true].filter(Boolean).length % 2 === 0 ? "col-span-2" : ""} ${armed ? "bg-warn/20 text-bone-50 ring-warn" : ""}`}
-            >
-              <span className="tnum">{armed ? `Tap again: all in for ${range.max.toLocaleString()}` : "All in"}</span>
-            </button>
-          ) : null}
-        </div>
-      )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onAction(verb === "bet" ? { t: "bet", to: amount } : { t: "raise", to: amount })}
+        className={primary}
+      >
+        <span className={`tnum ${compact ? "text-base" : "text-lg"}`}>
+          {allIn ? `All in · ${n(amount)}` : `${Verb} ${n(amount)}`}
+        </span>
+      </button>
+
+      <div className="flex gap-2">
+        {fold}
+        {checkOrCall(secondary)}
+      </div>
     </div>
   );
 }
