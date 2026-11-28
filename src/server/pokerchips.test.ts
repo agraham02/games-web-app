@@ -9,7 +9,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { TestClock } from "@/session/clock";
 import { PROTOCOL_VERSION, type FrameView, type ServerMessage } from "@/session/protocol";
-import type { ChipsState } from "@/games/pokerchips/types";
+import type { ChipsAction, ChipsState } from "@/games/pokerchips/types";
+import { predictChips, type ChipsMove } from "@/ui/pokerchips/predictChips";
 import { ABSENT_TABLE_TTL_MS, EMPTY_ROOM_TTL_MS, RoomRegistry } from "./RoomRegistry";
 import type { Connection } from "./RoomRuntime";
 import { makePeer, Router, type Peer } from "./router";
@@ -244,5 +245,82 @@ describe("Poker Chips in a room", () => {
     const seatRow = left.tally!.rows.find((r) => r.name === "Dee")!;
     expect(seatRow.earlier).toEqual(["Cy"]);
     expect(left.tally!.rows.reduce((n, r) => n + r.final, 0)).toBe(3000);
+  });
+
+  describe("a phone's guess at its own move", () => {
+    /**
+     * Sends `move` as `who` and checks the guess the phone would show
+     * (`predictChips`) against the position the server then sends — or that
+     * it did not guess at all, when `guessed` is false.
+     */
+    function guessed(t: ReturnType<typeof table>, who: { peer: Peer; conn: FakeConnection }, move: ChipsMove) {
+      const guess = predictChips(t.stateOf(who), move, clock.now());
+      expect(guess, `${JSON.stringify(move)} should be guessed`).not.toBeNull();
+      const wire =
+        move.t === "action"
+          ? { t: "action", action: move.action }
+          : move.t === "admin"
+            ? { t: "admin", action: move.action }
+            : { t: "nextRound" };
+      send(who.peer, wire);
+      expect(t.stateOf(who)).toEqual(guess);
+    }
+
+    it("matches the server through bets, a showdown, a deal and a walkover", () => {
+      const t = table();
+      const act = (action: ChipsAction) => {
+        const p = t.onTurn();
+        guessed(t, p, { t: "action", seat: t.frameOf(p).seat!, action });
+      };
+      // Pre-flop: a call, a raise, calls round to it.
+      act({ t: "call" });
+      act({ t: "raise", to: 40 });
+      act({ t: "call" });
+      act({ t: "call" });
+      // The flop: a bet and a fold, then checks to the river.
+      act({ t: "check" });
+      act({ t: "bet", to: 30 });
+      act({ t: "fold" });
+      act({ t: "call" });
+      for (let i = 0; i < 4; i++) act({ t: "check" });
+      expect(t.stateOf(t.ada).phase).toBe("showdown");
+
+      // The leader's award, and the next deal.
+      const eligible = t.stateOf(t.ada).pots[0]!.eligible;
+      guessed(t, t.ada, { t: "admin", action: { t: "awardPot", pot: 0, winners: [eligible[0]!] } });
+      expect(t.stateOf(t.ada).phase).toBe("handOver");
+      guessed(t, t.ada, { t: "deal" });
+
+      // Everybody folds to one player: paid at once, the hand over.
+      act({ t: "fold" });
+      act({ t: "fold" });
+      expect(t.stateOf(t.ada).phase).toBe("handOver");
+    });
+
+    it("matches the server for the leader's table moves", () => {
+      const t = table({ rebuys: true });
+      guessed(t, t.ada, { t: "admin", action: { t: "pause" } });
+      guessed(t, t.ada, { t: "admin", action: { t: "resume" } });
+      // A hand folded out, then the between-hands moves.
+      t.onTurn();
+      for (let i = 0; i < 2; i++) {
+        const p = t.onTurn();
+        guessed(t, p, { t: "action", seat: t.frameOf(p).seat!, action: { t: "fold" } });
+      }
+      guessed(t, t.ada, { t: "admin", action: { t: "adjustStack", seat: 1, to: 900 } });
+      guessed(t, t.ada, { t: "admin", action: { t: "moveButton", seat: 2 } });
+      guessed(t, t.ada, { t: "admin", action: { t: "sitOut", seat: 1 } });
+      guessed(t, t.ada, { t: "admin", action: { t: "sitIn", seat: 1 } });
+      guessed(t, t.ada, { t: "deal" });
+    });
+
+    it("leaves alone what it cannot know: the first deal's button, and undo", () => {
+      const t = table();
+      expect(predictChips({ ...t.stateOf(t.ada), phase: "handOver", hand: 0 }, { t: "deal" }, 0)).toBeNull();
+      // A move out of turn is the server's to refuse, not the phone's to show.
+      const notOnTurn = [t.ada, t.bo, t.cy].find((p) => p !== t.onTurn())!;
+      const seat = t.frameOf(notOnTurn).seat!;
+      expect(predictChips(t.stateOf(notOnTurn), { t: "action", seat, action: { t: "fold" } }, 0)).toBeNull();
+    });
   });
 });

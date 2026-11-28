@@ -29,7 +29,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { readSavedName, setEntryIntent } from "@/room/entry";
@@ -62,6 +62,12 @@ export function HomeScreen({ lab = false }: { lab?: boolean }) {
   const [active, setActive] = useState(0);
   const [sheet, setSheet] = useState(false);
   const rejoin = useRejoin();
+  // The room page loaded ahead, so Make a room or Join opens its lobby at
+  // once rather than after its code arrives (the lobby itself is drawn
+  // before the server answers: `useRoom`).
+  useEffect(() => {
+    router.prefetch("/room");
+  }, [router]);
   // A phone on its side: see the file's doc. `false` until hydrated, so the
   // first paint is the upright one everywhere.
   const short = useMediaQuery("(max-height: 559.98px)");

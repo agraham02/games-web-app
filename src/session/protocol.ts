@@ -61,7 +61,14 @@ export interface Addressed {
 export type ClientMessage =
   /** Always first. Establishes (or re-establishes) who is speaking. */
   | ({ t: "hello"; token: string; protocol: number } & Addressed)
-  | ({ t: "createRoom"; name: string } & Addressed)
+  /**
+   * `code` is the code this page would like, so it can show the new room's
+   * lobby (and put the code in the address bar) before the answer comes:
+   * taken if it is free, else the server picks one and the room says which.
+   * `game` is what the room starts set up for — the home page's pick — so
+   * making a room and choosing its game is one request, not two in turn.
+   */
+  | ({ t: "createRoom"; name: string; code?: RoomCode; game?: GameChoice } & Addressed)
   | ({ t: "joinRoom"; code: RoomCode; name: string } & Addressed)
   | ({ t: "leaveRoom" } & Addressed)
   /**
@@ -154,6 +161,14 @@ export type ClientMessage =
    */
   | { t: "ping"; sent?: number };
 
+/** A game and how it is set up: what `selectGame` sends. */
+export interface GameChoice {
+  gameId: GameId;
+  settings: RawSettings;
+  seats: number;
+  difficulty: BotDifficulty;
+}
+
 /* ============================================================
    Server -> client
    ============================================================ */
@@ -197,6 +212,14 @@ export interface RoomView {
    * `seatingPlan`.
    */
   seatPlan: (SessionId | null)[];
+  /**
+   * The plan as the leader last arranged it, before it was squared with the
+   * room (`Room.seatPlan`), or null if nobody has. Not for drawing — that is
+   * `seatPlan` — but for working out what the next change does to it: a page
+   * predicting its own change (`predictRoom.ts`) needs where the bot seats
+   * were put, which squaring the plan forgets.
+   */
+  arranged: (SessionId | null)[] | null;
   /**
    * Only ever populated for the leader. Everyone else gets an empty list:
    * a pending request carries a name the room has not agreed to admit, and
@@ -555,7 +578,12 @@ export type ServerMessage =
    * empties still arrives in time.
    */
   | { t: "turnClock"; clock: TurnClockView | null }
-  | { t: "pong"; sent?: number };
+  | { t: "pong"; sent?: number }
+  /**
+   * A request with a `reqId` went through: everything it changed has been
+   * sent ahead of this. Its refusal is an `error` with the same id.
+   */
+  | { t: "ack"; reqId: string };
 
 export interface TurnClockView {
   seat: SeatId;
@@ -651,7 +679,16 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 
     case "createRoom": {
       const name = str("name");
-      return name === null ? null : { t: "createRoom", name, reqId };
+      if (name === null) return null;
+      const code = str("code");
+      const game = isRecord(data.game) ? gameChoiceIn(data.game) : null;
+      return {
+        t: "createRoom",
+        name,
+        ...(code !== null && code.length <= 8 ? { code } : {}),
+        ...(game ? { game } : {}),
+        reqId,
+      };
     }
 
     case "joinRoom": {
@@ -680,19 +717,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     }
 
     case "selectGame": {
-      const gameId = str("gameId");
-      if (!gameId) return null;
-      const difficulty = data.difficulty;
-      if (difficulty !== "casual" && difficulty !== "steady" && difficulty !== "sharp") return null;
-      return {
-        t: "selectGame",
-        // Narrowed for real by the registry, which owns the list.
-        gameId: gameId as GameId,
-        settings: isRecord(data.settings) ? data.settings : {},
-        seats: typeof data.seats === "number" ? data.seats : 0,
-        difficulty,
-        reqId,
-      };
+      const game = gameChoiceIn(data);
+      return game ? { t: "selectGame", ...game, reqId } : null;
     }
 
     case "chat": {
@@ -781,4 +807,20 @@ export interface RejoinAnswer {
     /** Whether a game is being played right now. */
     running: boolean;
   } | null;
+}
+
+/** A game and its setup off the wire, or null. Narrowed for real by the
+ * registry, which owns the list of games, and by the room, which owns the
+ * seat counts. */
+function gameChoiceIn(data: Record<string, unknown>): GameChoice | null {
+  const gameId = typeof data.gameId === "string" ? data.gameId : null;
+  if (!gameId) return null;
+  const difficulty = data.difficulty;
+  if (difficulty !== "casual" && difficulty !== "steady" && difficulty !== "sharp") return null;
+  return {
+    gameId: gameId as GameId,
+    settings: isRecord(data.settings) ? data.settings : {},
+    seats: typeof data.seats === "number" ? data.seats : 0,
+    difficulty,
+  };
 }

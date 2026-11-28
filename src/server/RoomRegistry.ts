@@ -24,7 +24,7 @@
 import { randomInt } from "node:crypto";
 import { createRng, randomSeed, type Rng } from "@/engine/rng";
 import { MOVE_CODE_LENGTH, MOVE_CODE_LOCK_MS, MOVE_CODE_MISSES, MOVE_CODE_TTL_MS } from "@/session/protocol";
-import { createRoom, makeCode, type Room, type RoomCode, type SessionId } from "@/session/room";
+import { createRoom, isWellFormedCode, makeCode, type Room, type RoomCode, type SessionId } from "@/session/room";
 import { realClock, type Clock, type TimerHandle } from "@/session/clock";
 import { RoomRuntime } from "./RoomRuntime";
 import { log } from "./log";
@@ -271,8 +271,12 @@ export class RoomRegistry {
 
   /* ---------- lifecycle ---------- */
 
-  create(leader: SessionId, leaderName: string): RoomRuntime {
-    const code = this.freshCode();
+  /**
+   * A new room, under `wanted` if it is a well-formed code nobody holds
+   * (the page that asked is already showing it), else under a fresh one.
+   */
+  create(leader: SessionId, leaderName: string, wanted?: RoomCode): RoomRuntime {
+    const code = wanted !== undefined && isWellFormedCode(wanted) && !this.rooms.has(wanted) ? wanted : this.freshCode();
     const room: Room = createRoom({
       code,
       leader,

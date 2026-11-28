@@ -102,6 +102,63 @@ describe("the server, in process", () => {
     return { peer, conn, code };
   }
 
+  describe("answers for a page that already showed the change", () => {
+    it("acks a request that went through, after the room it changed", () => {
+      const { peer, conn } = host();
+      conn.clear();
+      send(peer, { t: "setPrivacy", privacy: "private", reqId: "r1" });
+      const kinds = conn.sent.map((m) => m.t);
+      expect(kinds.at(-1)).toBe("ack");
+      expect(conn.last("ack")).toEqual({ t: "ack", reqId: "r1" });
+      // The room it changed came first, down the same socket.
+      expect(kinds.indexOf("room")).toBeGreaterThanOrEqual(0);
+      expect(kinds.indexOf("room")).toBeLessThan(kinds.indexOf("ack"));
+      expect(conn.last("room")!.room.privacy).toBe("private");
+    });
+
+    it("refuses with the id instead, and never acks a refusal", () => {
+      const { code } = host();
+      const { peer, conn } = peerFor("bo");
+      send(peer, { t: "joinRoom", code, name: "Bo" });
+      conn.clear();
+      send(peer, { t: "setPrivacy", privacy: "private", reqId: "r2" });
+      expect(conn.last("error")).toMatchObject({ code: "not-leader", reqId: "r2" });
+      expect(conn.last("ack")).toBeUndefined();
+    });
+
+    it("answers a request it could not even read", () => {
+      const { peer, conn } = host();
+      conn.clear();
+      send(peer, { t: "setPrivacy", privacy: "nonsense", reqId: "r3" });
+      expect(conn.last("error")).toMatchObject({ code: "bad-message", reqId: "r3" });
+    });
+
+    it("makes the room under the code the page asked for, set up for its game", () => {
+      const { peer, conn } = peerFor("ada");
+      const game = { gameId: "spades", settings: {}, seats: 4, difficulty: "sharp" };
+      send(peer, { t: "createRoom", name: "Ada", code: "QXZW", game, reqId: "r4" });
+      const rooms = conn.all("room");
+      // One room message, already set up: the page never sees "pick a game".
+      expect(rooms).toHaveLength(1);
+      expect(rooms[0]!.room).toMatchObject({ code: "QXZW", gameId: "spades", seats: 4, difficulty: "sharp" });
+      expect(conn.last("ack")).toEqual({ t: "ack", reqId: "r4" });
+    });
+
+    it("picks another code when the one asked for is taken or malformed", () => {
+      const first = peerFor("ada");
+      send(first.peer, { t: "createRoom", name: "Ada", code: "QXZW" });
+      const second = peerFor("bo");
+      send(second.peer, { t: "createRoom", name: "Bo", code: "QXZW" });
+      const taken = second.conn.last("room")!.room.code;
+      expect(taken).not.toBe("QXZW");
+      expect(taken).toMatch(/^[A-Z]{4}$/);
+
+      const third = peerFor("cy");
+      send(third.peer, { t: "createRoom", name: "Cy", code: "ab1!" });
+      expect(third.conn.last("room")!.room.code).toMatch(/^[A-HJ-NP-Z]{4}$/);
+    });
+  });
+
   it("mints one stable public id per token, and never echoes the token", () => {
     const { conn } = peerFor("secret-token-value");
     const hello = conn.last("hello")!;

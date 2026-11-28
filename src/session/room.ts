@@ -292,6 +292,11 @@ export function makeCode(rng: Rng): RoomCode {
   return out;
 }
 
+/** Whether `code` is one `makeCode` could have made. */
+export function isWellFormedCode(code: string): boolean {
+  return code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c));
+}
+
 export function createRoom(opts: {
   code: RoomCode;
   leader: SessionId;

@@ -15,7 +15,7 @@ import { HomeScreen } from "./HomeScreen";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, replace: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn(), prefetch: vi.fn() }),
 }));
 
 const INTENT_KEY = "table-games.entry-intent";

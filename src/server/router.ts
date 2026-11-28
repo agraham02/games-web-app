@@ -22,11 +22,13 @@ import {
   parseClientMessage,
   PROTOCOL_VERSION,
   type ClientMessage,
+  type GameChoice,
   type MoveTag,
   type ServerErrorCode,
 } from "@/session/protocol";
 import { isGameId } from "@/session/registry";
-import { holdsSeat, type RoomCommand, type SessionId } from "@/session/room";
+import { holdsSeat, type SessionId } from "@/session/room";
+import { toCommand } from "@/session/roomView";
 import type { Connection } from "./RoomRuntime";
 import type { RoomRegistry } from "./RoomRegistry";
 import { log } from "./log";
@@ -64,10 +66,12 @@ export interface Peer {
   token: string | null;
   windowStartedAt: number;
   countInWindow: number;
+  /** Refusals sent so far: how `route` knows a request went through. */
+  failures: number;
 }
 
 export function makePeer(connection: Connection, now: number): Peer {
-  return { connection, session: null, token: null, windowStartedAt: now, countInWindow: 0 };
+  return { connection, session: null, token: null, windowStartedAt: now, countInWindow: 0, failures: 0 };
 }
 
 export class Router {
@@ -127,7 +131,7 @@ export class Router {
         session: peer.session ?? undefined,
         error: error instanceof Error ? error.message : String(error),
       });
-      this.fail(peer, "bad-message", "that request could not be handled", undefined, moveTagOf(raw));
+      this.fail(peer, "bad-message", "that request could not be handled", reqIdOf(raw), moveTagOf(raw));
     }
   }
 
@@ -139,7 +143,7 @@ export class Router {
     if (this.rateLimited(peer)) {
       // A numbered move is still answered as one, so the page that showed
       // it takes it back now rather than when it stops waiting.
-      this.fail(peer, "rate-limited", "slow down", undefined, moveTagOf(raw));
+      this.fail(peer, "rate-limited", "slow down", reqIdOf(raw), moveTagOf(raw));
       return;
     }
 
@@ -148,10 +152,22 @@ export class Router {
       // Malformed input is answered, not tolerated silently and not fatal:
       // a garbled frame from a flaky client should not cost somebody their
       // seat, and an answer is what makes a probe legible in the logs.
-      this.fail(peer, "bad-message", "unrecognised message");
+      this.fail(peer, "bad-message", "unrecognised message", reqIdOf(raw));
       return;
     }
 
+    // Every request that carries a `reqId` is answered: refused (`fail`,
+    // with the id) or done (`ack`, after whatever it sent). A page that
+    // showed the change before asking (`predictRoom.ts`) stops showing its
+    // guess on either, and by then the real room has already arrived down
+    // the same socket.
+    const failures = peer.failures;
+    this.dispatch(peer, message);
+    const reqId = "reqId" in message ? message.reqId : undefined;
+    if (reqId !== undefined && peer.failures === failures) peer.connection.send({ t: "ack", reqId });
+  }
+
+  private dispatch(peer: Peer, message: ClientMessage): void {
     if (message.t === "ping") {
       // Echoed, so the client can time the round trip (`clockSync`).
       peer.connection.send(message.sent === undefined ? { t: "pong" } : { t: "pong", sent: message.sent });
@@ -170,7 +186,7 @@ export class Router {
     }
 
     if (message.t === "createRoom") {
-      this.createRoom(peer, session, message.name, message.reqId);
+      this.createRoom(peer, session, message.name, message.code, message.game);
       return;
     }
 
@@ -570,13 +586,16 @@ export class Router {
     runtime.attach(target, peer.connection);
   }
 
-  private createRoom(peer: Peer, session: SessionId, name: string, reqId?: string): void {
+  private createRoom(peer: Peer, session: SessionId, name: string, code?: string, game?: GameChoice): void {
     this.leaveCurrentRoom(peer, session);
 
-    const runtime = this.registry.create(session, name.trim().slice(0, 20) || "Player");
+    const runtime = this.registry.create(session, name.trim().slice(0, 20) || "Player", code);
+    // Set up before anybody is attached, so the first room it sends is the
+    // one the page already shows. A choice the room will not take leaves
+    // it with no game, as a refused `selectGame` would.
+    if (game && isGameId(game.gameId)) runtime.command(session, { t: "selectGame", ...game, gameId: game.gameId });
     this.registry.place(session, runtime.code);
     runtime.attach(session, peer.connection);
-    void reqId;
   }
 
   private joinRoom(
@@ -643,6 +662,7 @@ export class Router {
 
   /** `move` names the numbered move refused, if this was one (`MoveTag`). */
   private fail(peer: Peer, code: ServerErrorCode, message: string, reqId?: string, move?: MoveTag): void {
+    peer.failures += 1;
     peer.connection.send({ t: "error", code, message, reqId, ...(move ? { move } : {}) });
   }
 }
@@ -654,63 +674,16 @@ function tagOf(message: ClientMessage): MoveTag | undefined {
     : undefined;
 }
 
-/**
- * Maps the remaining wire messages onto room commands.
- *
- * A near-identity mapping, and kept explicit anyway: the two vocabularies
- * are allowed to diverge (the wire has `leaveRoom`, the machine has
- * `leave`; the machine has `setConnected`, which no client may ever send)
- * and a blanket cast would quietly hand clients the ones they should not
- * have.
- */
-function toCommand(message: ClientMessage): RoomCommand | null {
-  switch (message.t) {
-    case "rename":
-      return { t: "rename", name: message.name };
-    case "promote":
-      return { t: "promote", session: message.session };
-    case "kick":
-      return { t: "kick", session: message.session };
-    case "approve":
-      return { t: "approve", session: message.session };
-    case "deny":
-      return { t: "deny", session: message.session };
-    case "setPrivacy":
-      return { t: "setPrivacy", privacy: message.privacy };
-    case "selectGame":
-      // The parser lets any string through as a game id because the list
-      // of games lives in the registry, not the wire format. This is where
-      // it actually gets checked.
-      return isGameId(message.gameId)
-        ? {
-            t: "selectGame",
-            gameId: message.gameId,
-            settings: message.settings,
-            seats: message.seats,
-            difficulty: message.difficulty,
-          }
-        : null;
-    case "arrangeSeats":
-      return { t: "arrangeSeats", plan: message.plan };
-    case "shuffleSeats":
-      return { t: "shuffleSeats" };
-    case "startGame":
-      return { t: "startGame" };
-    case "enterGame":
-      return { t: "enterGame", as: message.as };
-    case "exitGame":
-      return { t: "exitGame" };
-    case "endGame":
-      return { t: "endGame" };
-    case "setTurnTimer":
-      return { t: "setTurnTimer", on: message.on, seconds: message.seconds };
-    case "setProfanityFilter":
-      return { t: "setProfanityFilter", on: message.on };
-    case "setScreen":
-      return { t: "setScreen", on: message.on };
-    case "resume":
-      return { t: "resume" };
-    default:
-      return null;
+/** The `reqId` of a message too big, too fast or too broken to parse. */
+function reqIdOf(raw: string): string | undefined {
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (typeof data === "object" && data !== null && "reqId" in data) {
+      const reqId = (data as { reqId: unknown }).reqId;
+      return typeof reqId === "string" && reqId.length <= 64 ? reqId : undefined;
+    }
+  } catch {
+    /* Not JSON: nothing to answer by. */
   }
+  return undefined;
 }

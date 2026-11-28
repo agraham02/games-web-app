@@ -86,6 +86,7 @@ function roomView(over: Partial<RoomView> = {}): RoomView {
       { session: "bo", name: "Bo", connected: true, seat: null, spectating: false, team: null, isLeader: false, photo: null, idle: false, weak: false, screen: false },
     ],
     seatPlan: ["me", "bo", null, null],
+    arranged: null,
     pending: [],
     gameId: null,
     settings: {},
@@ -194,8 +195,12 @@ describe("the room client", () => {
     expect(socket().lastSent("joinRoom")).toMatchObject({ code: "WXYZ", name: "Ada" });
     expect(socket().lastSent("createRoom")).toBeUndefined();
 
+    // Back on the form: there was no such room.
+    const reqId = socket().lastSent("joinRoom")!.reqId as string;
+    socket().deliver({ t: "error", code: "no-such-room", message: "no such room", reqId });
+    await screen.findByText("No room with that code");
     fireEvent.change(screen.getByLabelText(/room code/i), { target: { value: "" } });
-    fireEvent.submit(form);
+    fireEvent.submit(screen.getByLabelText(/your name/i).closest("form")!);
     expect(socket().lastSent("createRoom")).toMatchObject({ name: "Ada" });
   });
 
@@ -282,6 +287,34 @@ describe("the room client", () => {
       socket().deliver({ t: "room", room: roomView(over) });
       await screen.findByText("ABCD");
     }
+
+    it("shows a change of the leader's at once, and takes it back if the room refuses", async () => {
+      await enterLobby();
+      const filter = () => screen.getByRole("switch", { name: /filter rude words/i });
+      expect(filter()).toHaveAttribute("aria-checked", "true");
+
+      // Shown before the server has said anything.
+      fireEvent.click(filter());
+      expect(filter()).toHaveAttribute("aria-checked", "false");
+      const sent = socket().lastSent("setProfanityFilter")!;
+      expect(sent).toMatchObject({ on: false, reqId: expect.any(String) });
+
+      // Somebody else's change arriving meanwhile does not undo it.
+      socket().deliver({ t: "room", room: roomView({ privacy: "private" }) });
+      expect(await screen.findByRole("button", { name: /only people i let in/i, pressed: true })).toBeInTheDocument();
+      expect(filter()).toHaveAttribute("aria-checked", "false");
+
+      // Refused: back as it was.
+      socket().deliver({ t: "error", code: "not-leader", message: "only the party leader can do that", reqId: sent.reqId as string });
+      await waitFor(() => expect(filter()).toHaveAttribute("aria-checked", "true"));
+
+      // Taken: the room says so, and the ack ends the guess.
+      fireEvent.click(filter());
+      const again = socket().lastSent("setProfanityFilter")!;
+      socket().deliver({ t: "room", room: roomView({ privacy: "private", profanityFilter: false }) });
+      socket().deliver({ t: "ack", reqId: again.reqId as string });
+      expect(filter()).toHaveAttribute("aria-checked", "false");
+    });
 
     it("shows the code for another device once asked, and that it works once", async () => {
       await enterLobby();
@@ -704,7 +737,12 @@ describe("the room client", () => {
     await waitFor(() =>
       expect(socket().lastSent("createRoom")).toMatchObject({ t: "createRoom", name: "Ada" }),
     );
-    expect(screen.getByText("Making your room…")).toBeInTheDocument();
+    // Its lobby at once, under the code this page asked for: no waiting
+    // screen, and no form.
+    const code = socket().lastSent("createRoom")!.code as string;
+    expect(code).toMatch(/^[A-Z]{4}$/);
+    expect(await screen.findByText(code)).toBeInTheDocument();
+    expect(screen.queryByText("Making your room…")).toBeNull();
     expect(screen.queryByLabelText(/your name/i)).toBeNull();
     // Consumed: a refresh must not make a second room.
     expect(window.sessionStorage.getItem("table-games.entry-intent")).toBeNull();
@@ -736,20 +774,14 @@ describe("the room client", () => {
       JSON.stringify({ t: "make", game: "poker" }),
     );
     await arrive();
-    await waitFor(() => expect(socket().lastSent("createRoom")).toBeDefined());
-
-    // The room exists, with no game yet: the game is asked for, and the
-    // lobby has not been shown in between ("Pick a game first").
-    socket().deliver({ t: "room", room: roomView({ gameId: null, youAreLeader: true }) });
+    // One request: the room, already set up for the game.
     await waitFor(() =>
-      expect(socket().lastSent("selectGame")).toMatchObject({ t: "selectGame", gameId: "poker" }),
+      expect(socket().lastSent("createRoom")).toMatchObject({ game: { gameId: "poker" } }),
     );
-    expect(screen.queryByText("Pick a game first")).toBeNull();
-    expect(screen.getByText("Setting up your table…")).toBeInTheDocument();
-
-    // Once the room has the game, the lobby is up on it.
-    socket().deliver({ t: "room", room: roomView({ gameId: "poker", youAreLeader: true }) });
+    expect(socket().lastSent("selectGame")).toBeUndefined();
+    // And its lobby is up on it at once, never "Pick a game first".
     expect(await screen.findByText(/Start Poker/)).toBeInTheDocument();
+    expect(screen.queryByText("Pick a game first")).toBeNull();
   });
 
   it("ignores a game it does not know, and just makes the room", async () => {
@@ -760,6 +792,7 @@ describe("the room client", () => {
     );
     await arrive();
     await waitFor(() => expect(socket().lastSent("createRoom")).toBeDefined());
+    expect(socket().lastSent("createRoom")!.game).toBeUndefined();
     socket().deliver({ t: "room", room: roomView({ gameId: null, youAreLeader: true }) });
     expect(socket().lastSent("selectGame")).toBeUndefined();
   });
@@ -775,7 +808,11 @@ describe("the room client", () => {
     await waitFor(() =>
       expect(socket().lastSent("joinRoom")).toMatchObject({ code: "WXYZ", name: "Ada" }),
     );
-    expect(screen.getByText("Joining WXYZ…")).toBeInTheDocument();
+    // The lobby's shape, with the code it is joining, until the room comes.
+    expect(screen.getByText("Joining room WXYZ…")).toBeInTheDocument();
+    socket().deliver({ t: "room", room: roomView({ code: "WXYZ" }) });
+    expect(await screen.findByText("WXYZ")).toBeInTheDocument();
+    expect(screen.queryByText("Joining room WXYZ…")).toBeNull();
   });
 
   it("shows a refused join on the join form, with the reason", async () => {

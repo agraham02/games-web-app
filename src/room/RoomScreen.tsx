@@ -33,7 +33,7 @@ import { cleanCode } from "@/ui/primitives/TextField";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { WeakLinkIcon } from "@/ui/primitives/WeakLinkIcon";
 import { readSavedName, takeEntryIntent, type EntryIntent } from "./entry";
-import { Lobby } from "./Lobby";
+import { Lobby, LobbySkeleton } from "./Lobby";
 import { RoomEntryForm, type RoomEntryMode } from "./RoomEntryForm";
 import { readSavedPhoto } from "./photo";
 import { ChatButton } from "./chat/ChatButton";
@@ -45,7 +45,8 @@ import { SettleUp } from "./SettleUp";
 import { tableFor } from "./tables";
 import { useRoom, type RoomApi } from "./useRoom";
 import { defaultSettings } from "@/session/gameSetup";
-import { GAMES, isGameId, type GameId } from "@/session/registry";
+import { GAMES, isGameId } from "@/session/registry";
+import type { GameChoice } from "@/session/protocol";
 import { readSavedSetup } from "@/ui/setup/savedSetup";
 import { statusLane } from "@/table/geometry";
 import { useGeometry } from "@/table/store";
@@ -97,9 +98,6 @@ export function RoomScreen({ code }: { code?: string }) {
   const [intent, setIntent] = useState<EntryIntent | null | undefined>(undefined);
   /** Sent, and waiting to hear back. */
   const [acting, setActing] = useState<EntryIntent | null>(null);
-  /** The game a just-made room is being set up for (the carousel's pick). */
-  const [wantGame, setWantGame] = useState<GameId | null>(null);
-  const askedGame = useRef(false);
   useEffect(() => {
     // Storage exists only in the browser, so this cannot be read during
     // render; and read ONCE, so a refresh does not make a second room.
@@ -111,72 +109,48 @@ export function RoomScreen({ code }: { code?: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIntent((prev) => prev ?? taken);
   }, []);
+  //
+  // Sent at once, without waiting for the socket: it holds what is sent
+  // before it opens and sends it after `hello`, and the server takes them in
+  // that order. Making a room shows its lobby straight away (`useRoom`
+  // proposes the code and draws the room the server will send), set up for
+  // the game the home page showed with the setup this device last used for
+  // it — one request, so the lobby never flashes "Pick a game first".
   useEffect(() => {
     if (!intent) return;
     const name = readSavedName();
     // The one intent that needs no name: the seat being moved here already
-    // has its own.
-    const claim = intent.t === "claim" ? intent : null;
-    const ready =
-      api.phase === "idle" ||
-      // Already in a room — somebody who was still in one pressed Make or
-      // Join on the home page. Joining the room you are in is a no-op.
-      (api.phase === "in-room" && api.room !== null);
-    if (!ready) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIntent(null);
-    if (claim) {
-      setActing(claim);
-      api.claimMoveCode(claim.code, claim.pin);
+    // has its own. It waits for the server, which has the seat to move.
+    if (intent.t === "claim") {
+      if (api.phase !== "idle" && api.phase !== "in-room") return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIntent(null);
+      setActing(intent);
+      api.claimMoveCode(intent.code, intent.pin);
       return;
     }
+    setIntent(null);
     if (!name) return;
+    // Already there: somebody who was still in this room pressed Join.
     if (intent.t === "join" && api.room?.code === intent.code) return;
     setActing(intent);
-    if (intent.t === "make" && isGameId(intent.game)) {
-      askedGame.current = false;
-      setWantGame(intent.game);
-    }
-    if (intent.t === "make") api.createRoom(name);
-    else api.joinRoom(intent.code, name);
-  }, [intent, api]);
-  // The room exists: set it up for the game the home page showed, with the
-  // setup this device last used for it. Asked once; the lobby is held back
-  // (the "acting" screen) until it has taken, so it never flashes "Pick a
-  // game first". Gives up after a few seconds — a refusal must not strand.
-  useEffect(() => {
-    if (!wantGame) return;
-    const room = api.room;
-    if (room?.gameId === wantGame) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setWantGame(null);
+    if (intent.t === "join") {
+      api.joinRoom(intent.code, name);
       return;
     }
-    if (room?.youAreLeader && room.gameId === null && !askedGame.current) {
-      askedGame.current = true;
-      const entry = GAMES[wantGame];
-      const kept = readSavedSetup(wantGame);
-      api.selectGame(
-        wantGame,
-        kept?.settings ?? defaultSettings(entry.setup),
-        kept?.seats ?? entry.defaultSeats,
-        room.difficulty,
-      );
-    }
-  }, [wantGame, api]);
+    api.createRoom(name, isGameId(intent.game) ? setupFor(intent.game) : undefined);
+  }, [intent, api]);
+  // Done once there is an answer: the room arrived (or, made here, is
+  // drawn), or a refusal did.
+  const arrivedFor = (wanted: EntryIntent | null) =>
+    wanted !== null &&
+    api.room !== null &&
+    (wanted.t === "make" || api.room.code === wanted.code);
+  const answeredActing = arrivedFor(acting) || Boolean(api.error) || api.phase === "pending";
   useEffect(() => {
-    if (!wantGame) return;
-    const timer = window.setTimeout(() => setWantGame(null), 4000);
-    return () => window.clearTimeout(timer);
-  }, [wantGame]);
-  // Done once there is an answer: the room arrived, or a refusal did.
-  useEffect(() => {
-    if (!acting) return;
-    const arrived =
-      api.room !== null && (acting.t === "make" || api.room.code === acting.code);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (arrived || api.error || api.phase === "pending") setActing(null);
-  }, [acting, api.room, api.error, api.phase]);
+    if (acting && answeredActing) setActing(null);
+  }, [acting, answeredActing]);
 
   // A leave the player asked for goes home. It used to land on the entry
   // form at the same URL — the invitation to the room just left, "You have
@@ -270,21 +244,25 @@ export function RoomScreen({ code }: { code?: string }) {
   const screen: Screen =
     api.phase === "superseded"
       ? "superseded"
-      : api.phase === "connecting"
-        ? "connecting"
-        : (intent || acting || wantGame || intent === undefined) && api.phase !== "pending"
-          ? "acting"
-          : api.phase === "pending"
-            ? "pending"
-            : api.phase === "idle"
-              ? leaving
-                ? "leaving"
-                : closedWithResults
-                  ? "closed"
-                  : "entry"
-              : tableShowing
-                ? "table"
-                : "lobby";
+      : // Before "connecting": a join is drawn the moment it is asked for,
+        // while the socket is still opening.
+        api.joining && api.phase !== "in-room" && api.phase !== "pending"
+        ? "joining"
+        : api.phase === "connecting"
+          ? "connecting"
+          : (intent || (acting && !arrivedFor(acting)) || intent === undefined) && api.phase !== "pending"
+            ? "acting"
+            : api.phase === "pending"
+              ? "pending"
+              : api.phase === "idle"
+                ? leaving
+                  ? "leaving"
+                  : closedWithResults
+                    ? "closed"
+                    : "entry"
+                : tableShowing
+                  ? "table"
+                  : "lobby";
 
   // What other people say in the lobby pops up as a toast (`chatToast`) —
   // only what is said while you are there to see it. Messages that came as
@@ -383,11 +361,10 @@ export function RoomScreen({ code }: { code?: string }) {
               title={api.status === "reconnecting" ? "Reconnecting…" : "Connecting…"}
               waiting
             />
+          ) : screen === "joining" ? (
+            <LobbySkeleton code={api.joining!} onCancel={() => router.replace("/")} />
           ) : screen === "acting" ? (
-            <RoomStatusScreen
-              title={wantGame && !acting && !intent ? "Setting up your table…" : intentLabel(acting ?? intent ?? null)}
-              waiting
-            />
+            <RoomStatusScreen title={intentLabel(acting ?? intent ?? null)} waiting />
           ) : screen === "pending" ? (
             <RoomStatusScreen
               title="Waiting to be let in"
@@ -440,6 +417,7 @@ export function RoomScreen({ code }: { code?: string }) {
 type Screen =
   | "superseded"
   | "connecting"
+  | "joining"
   | "acting"
   | "pending"
   | "leaving"
@@ -471,6 +449,21 @@ function useDiscardNotice() {
     const t = setTimeout(() => announce(`Dev: ${text}`, "info"), 2500);
     return () => clearTimeout(t);
   }, []);
+}
+
+/**
+ * What a room made from the home page starts set up for: its game, with
+ * the setup this device last used for it, or the game's defaults.
+ */
+function setupFor(game: keyof typeof GAMES): GameChoice {
+  const entry = GAMES[game];
+  const kept = readSavedSetup(game);
+  return {
+    gameId: game,
+    settings: kept?.settings ?? defaultSettings(entry.setup),
+    seats: kept?.seats ?? entry.defaultSeats,
+    difficulty: "steady",
+  };
 }
 
 /** What the screen says while the home page's intent is carried out. */

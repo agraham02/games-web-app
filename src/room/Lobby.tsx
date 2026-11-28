@@ -103,6 +103,45 @@ export function Lobby({ api }: { api: RoomApi }) {
 }
 
 /**
+ * The lobby of a room being joined, before the server has sent it: the
+ * room's code, which is all this page knows yet, and the lobby's shape
+ * where its game and table will be. It is the same screen the room will
+ * be, so the room arriving fills it in rather than replacing a spinner.
+ */
+export function LobbySkeleton({ code, onCancel }: { code: string; onCancel: () => void }) {
+    const bar = "h-3 rounded-full bg-bone-50/10";
+    const block = (rows: number) => (
+        <section className="flex w-full min-w-0 animate-pulse flex-col gap-4 rounded-2xl border border-bone-50/14 bg-bone-50/6 p-5 shadow-e2 sm:p-6">
+            <div className={`${bar} w-24`} />
+            {Array.from({ length: rows }, (_, i) => (
+                <div key={i} className="h-11 rounded-xl bg-bone-50/6" />
+            ))}
+        </section>
+    );
+    return (
+        <SetupShell
+            maxWidth="max-w-xl lg:max-w-6xl"
+            footer={
+                <>
+                    <p role="status" className="text-sm text-bone-300">
+                        Joining room {code}…
+                    </p>
+                    <Button className="w-full max-w-xs" onClick={onCancel}>
+                        Cancel
+                    </Button>
+                </>
+            }
+        >
+            <InviteCard code={code} />
+            <div aria-hidden className="grid w-full grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
+                {block(2)}
+                {block(3)}
+            </div>
+        </SetupShell>
+    );
+}
+
+/**
  * One section of the lobby (the user asked for cards, 2026-10-30): it was a
  * single long column of controls, and nothing said where one thing ended and
  * the next began.

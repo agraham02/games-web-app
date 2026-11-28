@@ -17,6 +17,7 @@ import type { GameId, RawSettings } from "@/session/registry";
 import type {
   ClientMessage,
   FrameView,
+  GameChoice,
   MoveTag,
   RoomView,
   ServerErrorCode,
@@ -25,8 +26,10 @@ import type {
   TurnClockView,
 } from "@/session/protocol";
 import { CHAT_HISTORY, type ChatMessage } from "@/session/chat";
+import { CODE_ALPHABET, CODE_LENGTH } from "@/session/room";
 import { announce } from "@/ui/disclosure";
 import { roomConnection, type ConnectionStatus } from "./connection";
+import { predictCreatedRoom, predictRoom } from "./predictRoom";
 
 export type RoomPhase =
   /** Nothing sent yet, or waiting on the first reply. */
@@ -112,9 +115,19 @@ export interface RoomApi {
   status: ConnectionStatus;
   /** The last of this page's moves the server refused — see `predict.ts`. */
   refusedMove: RefusedMove | null;
+  /** The `reqId` of the last request of this page's the server refused. */
+  refusedReq: string | null;
   /** This end's link is slow right now — see `RoomConnection.weak`. */
   weakLink: boolean;
+  /**
+   * The room as this page shows it: the server's, with this page's own
+   * changes that the server has not answered yet already made
+   * (`predictRoom.ts`) — and, while a room this page asked for is being
+   * made, that room's lobby as the server will send it.
+   */
   room: RoomView | null;
+  /** The code of a room being joined, until the server answers. */
+  joining: string | null;
   /** The code we are waiting on approval for, while `phase === "pending"`. */
   pendingCode: string | null;
   error: { code: ServerErrorCode; message: string } | null;
@@ -132,7 +145,8 @@ export interface RoomApi {
   /** The other end: the room's code and the digits shown on the first device. */
   claimMoveCode: (code: string, pin: string) => void;
 
-  createRoom: (name: string) => void;
+  /** Makes a room, set up for `game` if one is given. Shown at once. */
+  createRoom: (name: string, game?: GameChoice) => void;
   joinRoom: (code: string, name: string) => void;
   leaveRoom: () => void;
   /** Take back a knock on a private room. See `phase: "pending"`. */
@@ -198,9 +212,22 @@ let lastReqId = 0;
  * the page, which is all it has to be: a refusal only ever comes back down
  * the socket that carried the request.
  */
-function nextReqId(): string {
+export function nextReqId(): string {
   lastReqId += 1;
   return `r${lastReqId}`;
+}
+
+/** How long a change shown before its answer waits for one before giving up. */
+const ANSWER_WAIT_MS = 10_000;
+
+/** Somebody's id before the server has said it (`predictCreatedRoom`). */
+const YOU_FOR_NOW = "you";
+
+/** A room code the server will very likely take (`createRoom`'s `code`). */
+function proposeCode(): string {
+  const bytes = new Uint32Array(CODE_LENGTH);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
 }
 
 export function useRoom(): RoomApi {
@@ -236,6 +263,27 @@ export function useRoom(): RoomApi {
   const chatReqRef = useRef<string | null>(null);
   const [chatRefused, setChatRefused] = useState<string | null>(null);
   const [greeted, setGreeted] = useState(false);
+  /** This page's id, once the server has said it. */
+  const [session, setSession] = useState<string | null>(connection.session);
+  /**
+   * Requests shown before their answer, oldest first, by `reqId`. Each is
+   * re-applied over every room that arrives until the server acks or
+   * refuses it — or `ANSWER_WAIT_MS` passes with neither.
+   */
+  const [unanswered, setUnanswered] = useState<Array<{ reqId: string; message: ClientMessage }>>([]);
+  /** A room this page asked to make, shown until the server answers. */
+  const [making, setMaking] = useState<{ reqId: string; code: string; name: string; game?: GameChoice } | null>(
+    null,
+  );
+  const [joining, setJoining] = useState<{ reqId: string; code: string } | null>(null);
+  const [refusedReq, setRefusedReq] = useState<string | null>(null);
+  /** Left on purpose: a room still in flight from before must not reopen it. */
+  const leavingRef = useRef(false);
+  const answered = useCallback((reqId: string) => {
+    setUnanswered((list) => (list.some((u) => u.reqId === reqId) ? list.filter((u) => u.reqId !== reqId) : list));
+    setMaking((m) => (m?.reqId === reqId ? null : m));
+    setJoining((j) => (j?.reqId === reqId ? null : j));
+  }, []);
   /**
    * The server said this identity is still in a room, and the room itself
    * has not arrived yet. It follows `hello` a moment later, and in that gap
@@ -257,6 +305,7 @@ export function useRoom(): RoomApi {
         switch (message.t) {
           case "hello":
             setGreeted(true);
+            setSession(message.session);
             setAwaitingRoom(message.inRoom);
             // The server has just said whether this identity is still in a
             // room, and a reconnect is the only time it can say no while we
@@ -287,6 +336,7 @@ export function useRoom(): RoomApi {
             break;
 
           case "room": {
+            if (leavingRef.current) break;
             const arrived = !inRoomRef.current || codeRef.current !== message.room.code;
             setAwaitingRoom(false);
             inRoomRef.current = true;
@@ -326,6 +376,7 @@ export function useRoom(): RoomApi {
             break;
 
           case "pending":
+            setJoining(null);
             setAwaitingRoom(false);
             setPendingCode(message.code);
             inRoomRef.current = false;
@@ -335,6 +386,10 @@ export function useRoom(): RoomApi {
             break;
 
           case "left":
+            leavingRef.current = false;
+            setUnanswered([]);
+            setMaking(null);
+            setJoining(null);
             setAwaitingRoom(false);
             inRoomRef.current = false;
             // A refusal heard inside the room (see `error`) is not what the
@@ -392,6 +447,11 @@ export function useRoom(): RoomApi {
           case "error":
             // Whatever this answers, a close we asked for did not happen.
             closingRef.current = false;
+            // A change shown before its answer goes back: this was the answer.
+            if (message.reqId !== undefined) {
+              answered(message.reqId);
+              setRefusedReq(message.reqId);
+            }
             // A refused MOVE is not a form error. It has no control to sit
             // next to — the thing that caused it was a tap on a card — and
             // the only screen that renders `error` is the entry form, so
@@ -435,7 +495,14 @@ export function useRoom(): RoomApi {
               if (!answersAttempt) break;
             }
             setAwaitingRoom(false);
+            // Whatever was being made or joined did not happen.
+            setMaking(null);
+            setJoining(null);
             setError({ code: message.code, message: message.message });
+            break;
+
+          case "ack":
+            answered(message.reqId);
             break;
 
           case "pong":
@@ -445,9 +512,46 @@ export function useRoom(): RoomApi {
     });
     connection.connect();
     return off;
-  }, [connection]);
+  }, [connection, answered]);
+
+  // A change the server never answered (its socket died with it) stops
+  // being shown, rather than sitting on screen for good.
+  const waiting = unanswered.length > 0 || making !== null || joining !== null;
+  useEffect(() => {
+    if (!waiting) return;
+    const ids = [...unanswered.map((u) => u.reqId), making?.reqId, joining?.reqId];
+    const timer = setTimeout(() => {
+      for (const id of ids) if (id) answered(id);
+    }, ANSWER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, unanswered, making, joining, answered]);
+
+  // The room on screen: the server's (or the one being made), with every
+  // unanswered change of ours made on top of it.
+  const shown = useMemo(() => {
+    let view: RoomView | null = making
+      ? predictCreatedRoom({ code: making.code, you: session ?? YOU_FOR_NOW, name: making.name, game: making.game })
+      : room;
+    for (const u of unanswered) {
+      if (!view) break;
+      view = predictRoom(view, u.message) ?? view;
+    }
+    return view;
+  }, [making, room, unanswered, session]);
 
   const send = useCallback((message: ClientMessage) => connection.send(message), [connection]);
+  /**
+   * Sends a change and shows it at once, where the page can work out what
+   * it will be (`predictRoom`); otherwise it is just sent.
+   */
+  const change = useCallback(
+    (message: ClientMessage) => {
+      const reqId = nextReqId();
+      setUnanswered((list) => [...list, { reqId, message }]);
+      connection.send({ ...message, reqId } as ClientMessage);
+    },
+    [connection],
+  );
 
   // Checked before `room`, deliberately. The cached roster is kept so
   // resuming lands back at the table, but while another tab holds the
@@ -457,7 +561,7 @@ export function useRoom(): RoomApi {
   const phase: RoomPhase =
     status === "superseded"
       ? "superseded"
-      : room
+      : shown
         ? "in-room"
         : pendingCode
           ? "pending"
@@ -469,7 +573,8 @@ export function useRoom(): RoomApi {
     (): RoomApi => ({
       phase,
       status,
-      room,
+      room: shown,
+      joining: joining?.code ?? null,
       pendingCode,
       frame,
       error,
@@ -488,35 +593,55 @@ export function useRoom(): RoomApi {
       send,
       // A new attempt clears the last one's answer, so a refusal that is
       // about to be repeated is not still on screen while it is asked again.
-      createRoom: (name) => {
+      //
+      // A room being made is shown at once: its code is proposed here, so
+      // the lobby (and the address bar) need not wait for the server.
+      createRoom: (name, game) => {
         setError(null);
         setFarewell(null);
+        leavingRef.current = false;
         const reqId = nextReqId();
         attemptRef.current = reqId;
-        send({ t: "createRoom", name, reqId });
+        const code = proposeCode();
+        setUnanswered([]);
+        setMaking({ reqId, code, name, game });
+        send({ t: "createRoom", name, code, ...(game ? { game } : {}), reqId });
       },
       joinRoom: (code, name) => {
         setError(null);
         setFarewell(null);
+        leavingRef.current = false;
         const reqId = nextReqId();
         attemptRef.current = reqId;
+        setJoining({ reqId, code: code.toUpperCase() });
         send({ t: "joinRoom", code: code.toUpperCase(), name, reqId });
       },
-      leaveRoom: () => send({ t: "leaveRoom" }),
+      // Gone at once: the server only has to agree.
+      leaveRoom: () => {
+        leavingRef.current = true;
+        inRoomRef.current = false;
+        setUnanswered([]);
+        setMaking(null);
+        setRoom(null);
+        setFrame(null);
+        lastSeq.current = -1;
+        setFarewell({ reason: "left", code: codeRef.current, you: youRef.current ?? undefined });
+        send({ t: "leaveRoom" });
+      },
       withdraw: () => send({ t: "withdraw" }),
-      rename: (name) => send({ t: "rename", name }),
-      promote: (session) => send({ t: "promote", session }),
-      kick: (session) => send({ t: "kick", session }),
-      setPrivacy: (privacy) => send({ t: "setPrivacy", privacy }),
-      approve: (session) => send({ t: "approve", session }),
-      deny: (session) => send({ t: "deny", session }),
+      rename: (name) => change({ t: "rename", name }),
+      promote: (who) => change({ t: "promote", session: who }),
+      kick: (who) => change({ t: "kick", session: who }),
+      setPrivacy: (privacy) => change({ t: "setPrivacy", privacy }),
+      approve: (who) => change({ t: "approve", session: who }),
+      deny: (who) => change({ t: "deny", session: who }),
       selectGame: (gameId, settings, seats, difficulty) =>
-        send({ t: "selectGame", gameId, settings, seats, difficulty }),
-      arrangeSeats: (plan) => send({ t: "arrangeSeats", plan }),
+        change({ t: "selectGame", gameId, settings, seats, difficulty }),
+      arrangeSeats: (plan) => change({ t: "arrangeSeats", plan }),
       shuffleSeats: () => send({ t: "shuffleSeats" }),
       startGame: () => send({ t: "startGame" }),
       enterGame: (as) => send({ t: "enterGame", as }),
-      exitGame: () => send({ t: "exitGame" }),
+      exitGame: () => change({ t: "exitGame" }),
       endGame: () => send({ t: "endGame" }),
       closeRoom: () => {
         closingRef.current = true;
@@ -535,15 +660,17 @@ export function useRoom(): RoomApi {
       turnClock,
       weakLink,
       refusedMove,
+      refusedReq,
       resumeSeat: () => send({ t: "resume" }),
-      setTurnTimer: (change) => send({ t: "setTurnTimer", ...change }),
-      setProfanityFilter: (on) => send({ t: "setProfanityFilter", on }),
-      setScreen: (on) => send({ t: "setScreen", on }),
+      setTurnTimer: (timer) => change({ t: "setTurnTimer", ...timer }),
+      setProfanityFilter: (on) => change({ t: "setProfanityFilter", on }),
+      setScreen: (on) => change({ t: "setScreen", on }),
     }),
     [
       phase,
       status,
-      room,
+      shown,
+      joining,
       pendingCode,
       frame,
       error,
@@ -555,7 +682,9 @@ export function useRoom(): RoomApi {
       turnClock,
       weakLink,
       refusedMove,
+      refusedReq,
       send,
+      change,
       connection,
     ],
   );

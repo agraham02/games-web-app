@@ -29,6 +29,7 @@ import type { Rng } from "@/engine/rng";
 import { DEFAULT_TURN_HOLD_MS, GameSession, type SessionFrame } from "@/session/GameSession";
 import { READY_BEAT_MS, playbackMs } from "@/motion/choreographer";
 import { gameEntry, type GameId, type RawSettings } from "@/session/registry";
+import { roomViewOf } from "@/session/roomView";
 import { piecesNamed, projectEvents, redactPlacements } from "@/session/redact";
 import {
   applyCommand,
@@ -37,16 +38,10 @@ import {
   isIdle,
   isKept,
   isSeatLive,
-  isTableScreen,
   LOBBY_GRACE_MS,
-  lobbySeats,
   mayContinueRound,
-  openSeats,
-  orderedMembers,
   seatOf,
-  seatingOrder,
   seatingPlan,
-  teamOfSeat,
   type Room,
   type RoomCommand,
   type RoomEffect,
@@ -62,7 +57,6 @@ import {
 } from "@/session/structural";
 import type {
   FrameView,
-  MemberView,
   MoveTag,
   RoomView,
   ServerErrorCode,
@@ -1262,69 +1256,20 @@ export class RoomRuntime {
     }
   }
 
-  /**
-   * The room as one member is allowed to see it.
-   *
-   * `pending` is the field that matters: it carries the names of people
-   * knocking on a private room, and only the leader — the one person who
-   * can act on them — is shown the list.
-   */
+  /** The room as one member is allowed to see it (`roomViewOf`). */
   viewFor(session: SessionId): RoomView {
-    const room = this.room;
-    const isLeader = room.leader === session;
-    const game = room.game;
-
-    // In seating order: the roster IS the seating plan (`seatingPlan`), and
-    // the table screens, who have no place in it, come after.
-    const plan = seatingPlan(room);
-    const screens = orderedMembers(room).filter((m) => isTableScreen(room, m.session));
-    const members: MemberView[] = [...seatingOrder(room), ...screens].map((m) => {
-      const seat = seatOf(room, m.session);
-      return {
-        session: m.session,
-        name: m.name,
-        // Silent, as the user asked: somebody inside their grace looks
-        // exactly as they did, and simply goes if it runs out.
-        connected: m.connected || this.grace.has(m.session),
-        photo: this.photos.get(m.session)?.id ?? null,
-        idle: isIdle(room, m.session),
-        // Slow, by their socket's own pings. Nothing to say of somebody who
-        // is not connected: that already shows.
-        weak: Boolean(this.connections.get(m.session)?.weak?.()),
-        seat,
-        spectating: Boolean(game?.present.includes(m.session)) && seat === null,
-        // The seat decides the side: the one they hold in a running game,
-        // or the one the plan gives them for the next.
-        team: teamOfSeat(room, game ? (seat ?? -1) : plan.indexOf(m.session)),
-        isLeader: room.leader === m.session,
-        screen: isTableScreen(room, m.session),
-      };
-    });
-
-    return {
-      code: room.code,
-      privacy: room.privacy,
-      you: session,
-      youAreLeader: isLeader,
-      members,
-      seatPlan: plan,
-      pending: isLeader
-        ? Object.values(room.pending).map((p) => ({ session: p.session, name: p.name }))
-        : [],
-      gameId: room.gameId,
-      settings: room.settings,
-      seats: lobbySeats(room),
-      difficulty: room.difficulty,
-      gameRunning: game !== null,
-      openSeats: openSeats(room),
-      inGame: Boolean(game?.present.includes(session)),
-      youMayContinue: mayContinueRound(room, session),
+    return roomViewOf(this.room, session, {
+      // Silent, as the user asked: somebody inside their grace looks
+      // exactly as they did, and simply goes if it runs out.
+      connectedOf: (m) => m.connected || this.grace.has(m.session),
+      photoOf: (s) => this.photos.get(s)?.id ?? null,
+      // Slow, by their socket's own pings. Nothing to say of somebody who
+      // is not connected: that already shows.
+      weakOf: (s) => Boolean(this.connections.get(s)?.weak?.()),
+      chatModeOf: (s) => this.chatModeFor(s),
       settlement: this.settlement,
       tally: this.tally,
-      chat: this.chatModeFor(session),
-      turnTimer: room.turnTimer,
-      profanityFilter: room.profanityFilter,
-    };
+    });
   }
 
   send(session: SessionId, message: ServerMessage): void {
