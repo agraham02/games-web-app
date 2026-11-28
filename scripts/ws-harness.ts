@@ -1463,6 +1463,12 @@ async function main(): Promise<void> {
     const before = (await dump(code)).table as { fingerprint: string };
     const mine = seatOf.get(onTurn)!;
     const other = (mine + 1) % 4;
+    // A bot's +2 or +4 just before this turn makes taking the cards (and,
+    // after a +4, challenging it) the player's LEGAL move: sending those
+    // here would rightly move the table. Leave them out in that case, and
+    // only that case — the rest are illegal whatever was dealt.
+    const view = (onTurn.latest("frame")!.frame as { state: ChromalyState }).state;
+    const penalty = view.pendingDraw !== null || view.challenge !== null;
     for (const action of [
       { t: "play", cards: ["R5.1", "B7.2", "F.4", "W.1"] },
       { t: "play", cards: ["??"], color: "R" },
@@ -1472,8 +1478,7 @@ async function main(): Promise<void> {
       { t: "jumpIn", seat: other, card: "R5.1" },
       { t: "declineWindow", seat: other },
       { t: "closeWindow" },
-      { t: "challenge" },
-      { t: "acceptPenalty" },
+      ...(penalty ? [] : [{ t: "challenge" }, { t: "acceptPenalty" }]),
       { t: "keep" },
       { t: "nonsense" },
     ]) {
