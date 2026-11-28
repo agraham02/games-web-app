@@ -96,6 +96,7 @@ function roomView(over: Partial<RoomView> = {}): RoomView {
     inGame: false,
     youMayContinue: true,
     settlement: null,
+    tally: null,
     chat: "open",
     turnTimer: { on: true, seconds: 30 },
     profanityFilter: true,

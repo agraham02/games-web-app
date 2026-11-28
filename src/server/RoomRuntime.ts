@@ -65,8 +65,10 @@ import type {
   ServerErrorCode,
   ServerMessage,
   SettlementView,
+  TallyView,
 } from "@/session/protocol";
-import { seatNets, settleUp, type Stint } from "@/session/settle";
+import { chipStandings, seatNets, settleUp, type Stint } from "@/session/settle";
+import type { ChipsState } from "@/games/pokerchips/types";
 import type { Clock, TimerHandle } from "@/session/clock";
 import { AUTO_CONTINUE_GRACE_MS, ROUND_END_HOLD_MS, autoContinueMsFor } from "@/session/roundEnd";
 import { log } from "./log";
@@ -226,6 +228,8 @@ export class RoomRuntime {
    * lobby for anyone who backed out to it first.
    */
   private settlement: SettlementView | null = null;
+  /** Poker Chips' chip summary, kept exactly as long as `settlement`. */
+  private tally: TallyView | null = null;
   /**
    * Whether the game has been played to a winner and settled on it. From
    * then on the settlement is final: leaving the winner's sheet ends the
@@ -650,9 +654,9 @@ export class RoomRuntime {
    * is still on the lobby's SettleUp, which is about to vanish with the room.
    */
   private closeOut(by: string): void {
-    const settlement = this.settlement;
+    const { settlement, tally } = this;
     for (const connection of this.connections.values()) {
-      this.push(connection, { t: "left", reason: "room-closed", by, settlement });
+      this.push(connection, { t: "left", reason: "room-closed", by, settlement, tally });
     }
     for (const session of [...this.linkWatch.keys()]) this.unwatchLink(session);
     this.connections.clear();
@@ -678,6 +682,7 @@ export class RoomRuntime {
     this.sessionGameId = gameId;
     this.sessionSettings = gameEntry(gameId).parse(settings);
     this.settlement = null;
+    this.tally = null;
     this.settledAtEnd = false;
     // Everybody dealt in starts square: nothing is won or lost before the
     // first card. (The room's game is already the new one — the command's
@@ -942,8 +947,9 @@ export class RoomRuntime {
     const is = after.game;
     if (!session || !was || !is || this.settledAtEnd || !this.sessionGameId) return;
     if (was.seatOwner.every((owner, seat) => owner === is.seatOwner[seat])) return;
-    const now = seatNets(this.sessionGameId, session.snapshot(), this.sessionSettings);
-    if (!now) return;
+    // Nothing to measure without a stake, but who held each seat is kept all
+    // the same: Poker Chips' chip summary names them (`tallyOf`).
+    const now = seatNets(this.sessionGameId, session.snapshot(), this.sessionSettings) ?? {};
     was.seatOwner.forEach((left, seat) => {
       const came = is.seatOwner[seat] ?? null;
       if (left === came) return;
@@ -974,14 +980,15 @@ export class RoomRuntime {
     const gameId = this.sessionGameId;
     if (!session || !gameId) return;
     const state = session.snapshot();
+    // A current member by their name now, in case they renamed; somebody who
+    // has left by the name they had when they did.
+    const nameOf = (who: SessionId) => this.room.members[who]?.name ?? this.stintNames.get(who) ?? "Someone";
+    this.tally = gameId === "pokerchips" ? this.tallyOf(state as ChipsState, nameOf) : null;
     const settled = settleUp(gameId, state, this.sessionSettings, this.stints);
     if (!settled) {
       this.settlement = null;
       return;
     }
-    // A current member by their name now, in case they renamed; somebody who
-    // has left by the name they had when they did.
-    const nameOf = (who: SessionId) => this.room.members[who]?.name ?? this.stintNames.get(who) ?? "Someone";
     this.settlement = {
       gameId,
       stake: settled.stake,
@@ -998,6 +1005,19 @@ export class RoomRuntime {
       })),
       botsLeftOut: settled.botsLeftOut,
     };
+  }
+
+  /** Each seat's chips, under whoever held it: see `TallyView`. */
+  private tallyOf(state: ChipsState, nameOf: (who: SessionId) => string): TallyView {
+    const rows: TallyView["rows"] = [];
+    for (const { seat, bought, held } of chipStandings(state)) {
+      const holders = this.stints.filter((s) => s.seat === seat).map((s) => s.who);
+      const last = holders.at(-1);
+      if (last === undefined) continue;
+      const earlier = [...new Set(holders.filter((who) => who !== last))].map(nameOf);
+      rows.push({ session: last, name: nameOf(last), earlier, bought, final: held });
+    }
+    return { rows };
   }
 
   private buildFrame(
@@ -1287,6 +1307,7 @@ export class RoomRuntime {
       inGame: Boolean(game?.present.includes(session)),
       youMayContinue: mayContinueRound(room, session),
       settlement: this.settlement,
+      tally: this.tally,
       chat: this.chatModeFor(session),
       turnTimer: room.turnTimer,
       profanityFilter: room.profanityFilter,

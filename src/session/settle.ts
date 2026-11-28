@@ -89,26 +89,34 @@ export function pokerNets(state: PokerState, buyInCents: number, startingStack: 
 }
 
 /**
- * Poker Chips: each seat's chips against every chip it BOUGHT — the
- * starting stack and each rebuy, all at the room's buy-in price for a
- * starting stack's worth.
+ * What every Poker Chips seat has bought (the starting stack and each rebuy)
+ * and what it would walk away with now.
  *
  * A hand not yet paid out in full is called off: everyone takes back what
  * they put in, and any pot already awarded from it goes back too. The
  * leader had not finished saying who won, so nobody has yet.
  */
-export function pokerChipsNets(state: ChipsState, buyInCents: number): Record<SeatId, number> {
-  const chips: Array<{ seat: SeatId; value: number }> = [];
+export function chipStandings(state: ChipsState): Array<{ seat: SeatId; bought: number; held: number }> {
   const open = state.phase !== "handOver";
-  for (let seat = 0; seat < state.seats; seat++) {
+  return Array.from({ length: state.seats }, (_, seat) => {
     let held = state.stacks[seat] ?? 0;
     if (open) {
       held += state.totalCommitted[seat] ?? 0;
       for (const paid of state.awarded) held -= paid?.[seat] ?? 0;
     }
-    const bought = state.boughtIn[seat] ?? state.startingStack;
-    chips.push({ seat, value: ((held - bought) * buyInCents) / state.startingStack });
-  }
+    return { seat, bought: state.boughtIn[seat] ?? state.startingStack, held };
+  });
+}
+
+/**
+ * Poker Chips: each seat's chips against every chip it bought
+ * (`chipStandings`), at the room's buy-in price for a starting stack's worth.
+ */
+export function pokerChipsNets(state: ChipsState, buyInCents: number): Record<SeatId, number> {
+  const chips = chipStandings(state).map(({ seat, bought, held }) => ({
+    seat,
+    value: ((held - bought) * buyInCents) / state.startingStack,
+  }));
   return Object.fromEntries(roundToTotal(chips, 0));
 }
 

@@ -60,6 +60,7 @@ import { GameCredit } from "@/ui/GameCredit";
 import { GameOptions } from "@/ui/setup/GameOptions";
 import { readSavedSetup, saveSetup } from "@/ui/setup/savedSetup";
 import { useMediaQuery } from "@/ui/useMediaQuery";
+import { ChipsTally } from "./ChipsTally";
 import { InviteCard } from "./InviteCard";
 import { MoveDevice } from "./MoveDevice";
 import { Roster } from "./Roster";
@@ -77,6 +78,7 @@ export function Lobby({ api }: { api: RoomApi }) {
             {/* First, while there is one: after a game played for money this is
           what everybody came back to the lobby needing. It stays until the
           next game starts. */}
+            {room.tally ? <ChipsTally tally={room.tally} you={room.you} className="w-full" /> : null}
             {room.settlement ? (
                 <SettleUp
                     settlement={room.settlement}

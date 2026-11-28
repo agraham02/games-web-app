@@ -182,4 +182,37 @@ describe("Poker Chips in a room", () => {
     expect(t.stateOf(t.ada).bigBlind).toBe(20);
     expect(t.frameOf(t.ada).serverNow).toBe(clock.now());
   });
+
+  it("sums the night up when the game ends, money or not", () => {
+    const t = table();
+    const mover = t.onTurn();
+    send(mover.peer, { t: "action", action: { t: "fold" } });
+    // Mid-hand: the hand is called off, so everybody has what they bought.
+    send(t.ada.peer, { t: "endGame" });
+    const room = t.ada.conn.last("room")!.room;
+    expect(room.settlement).toBeNull();
+    expect(room.tally!.rows.map((r) => [r.name, r.bought, r.final]).sort()).toEqual([
+      ["Ada", 1000, 1000],
+      ["Bo", 1000, 1000],
+      ["Cy", 1000, 1000],
+    ]);
+    // And a new game starts clean.
+    send(t.ada.peer, { t: "startGame" });
+    expect(t.ada.conn.last("room")!.room.tally).toBeNull();
+  });
+
+  it("names a seat that changed hands after both its players", () => {
+    const t = table();
+    send(t.onTurn().peer, { t: "action", action: { t: "fold" } });
+    send(t.onTurn().peer, { t: "action", action: { t: "fold" } });
+    send(t.cy.peer, { t: "leaveRoom" });
+    const dee = peerFor("dee");
+    send(dee.peer, { t: "joinRoom", code: t.code, name: "Dee" });
+    send(dee.peer, { t: "enterGame" });
+    send(t.ada.peer, { t: "closeRoom" });
+    const left = dee.conn.last("left")!;
+    const seatRow = left.tally!.rows.find((r) => r.name === "Dee")!;
+    expect(seatRow.earlier).toEqual(["Cy"]);
+    expect(left.tally!.rows.reduce((n, r) => n + r.final, 0)).toBe(3000);
+  });
 });

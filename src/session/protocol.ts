@@ -220,6 +220,8 @@ export interface RoomView {
    * a game with no stake set, and before any game.
    */
   settlement: SettlementView | null;
+  /** The last Poker Chips game's chips, kept as long as `settlement` is. */
+  tally: TallyView | null;
   /**
    * Whether you may type, or only send the table-safe quick replies: the
    * latter while a partnership hand you hold a seat in is being played.
@@ -252,6 +254,22 @@ export interface SettlementView {
   payments: Array<{ from: SessionId; fromName: string; to: SessionId; toName: string; cents: number }>;
   /** Some of the money was won from or lost to bots, and is left out. */
   botsLeftOut: boolean;
+}
+
+/**
+ * The end of a Poker Chips game: each seat's chips bought and finished with
+ * (`chipStandings`). Sent whether or not the chips were money.
+ */
+export interface TallyView {
+  rows: Array<{
+    /** Who held the seat last. */
+    session: SessionId;
+    name: string;
+    /** Who held it before them, oldest first. */
+    earlier: string[];
+    bought: number;
+    final: number;
+  }>;
 }
 
 /**
@@ -465,6 +483,7 @@ export type ServerMessage =
        * travels with the news or nobody sees it.
        */
       settlement?: SettlementView | null;
+      tally?: TallyView | null;
     }
   /** Waiting on a private room's leader to decide. */
   | { t: "pending"; code: RoomCode }
