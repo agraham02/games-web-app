@@ -167,6 +167,37 @@ describe("HAND_CATEGORY_INFO", () => {
     expect(evaluateFive(entry.example.map(parseCard)).category).toBe(entry.category);
   });
 
+  // The sheet dims the cards after `makes`: lit must be exactly the made
+  // hand, and nothing dimmed may belong to it.
+  const SHAPE: Record<number, number[] | "all five"> = {
+    8: "all five",
+    7: [4],
+    6: "all five",
+    5: "all five",
+    4: "all five",
+    3: [3],
+    2: [2, 2],
+    1: [2],
+    0: [1],
+  };
+  it.each(HAND_CATEGORY_INFO.map((e) => [e.name, e] as const))("%s lights only the cards that make it", (_, entry) => {
+    const shape = SHAPE[entry.category]!;
+    if (shape === "all five") {
+      expect(entry.makes).toBe(5);
+      return;
+    }
+    const ranks = entry.example.map((id) => pokerRank(parseCard(id).rank));
+    const lit = ranks.slice(0, entry.makes);
+    const dim = ranks.slice(entry.makes);
+    const groups = [...new Set(lit)].map((r) => lit.filter((x) => x === r).length).sort((a, b) => b - a);
+    expect(groups).toEqual(shape);
+    // Kickers: each a rank of its own, none of the made hand's.
+    expect(new Set(dim).size).toBe(dim.length);
+    for (const r of dim) expect(lit).not.toContain(r);
+    // High card is the highest card.
+    if (entry.category === 0) expect(lit[0]).toBe(Math.max(...ranks));
+  });
+
   it("lists every hand once, best first", () => {
     expect(HAND_CATEGORY_INFO.map((e) => e.category)).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0]);
   });

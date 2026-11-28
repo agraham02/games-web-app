@@ -41,6 +41,40 @@ export function boardHint(state: ChipsState): string | null {
   }
 }
 
+/** Where a hand is, as far as an announcement cares. */
+export type Stage = Pick<ChipsState, "hand" | "phase" | "street">;
+
+export interface StageNews {
+  eyebrow: string;
+  title: string;
+  detail: string | null;
+}
+
+const STREET_ORDER = ["preflop", "flop", "turn", "river"] as const;
+const STREET_TITLES = { preflop: "Preflop", flop: "The flop", turn: "The turn", river: "The river" } as const;
+
+/**
+ * What to announce to the whole table when the hand moves on from `prev`
+ * to `next`: a new hand, a new street, or the showdown. Null for anything
+ * else, a step BACK (an undo) included: an announcement is news, and
+ * taking a move back is not a new street.
+ */
+export function stageNews(prev: Stage | null, next: ChipsState): StageNews | null {
+  if (!prev || next.hand === 0) return null;
+  const eyebrow = `Hand ${next.hand}`;
+  if (next.phase === "showdown") {
+    const already = prev.hand === next.hand && prev.phase === "showdown";
+    return already || prev.hand > next.hand ? null : { eyebrow, title: "Showdown", detail: boardHint(next) };
+  }
+  if (next.phase !== "betting") return null;
+  if (next.hand > prev.hand) {
+    return { eyebrow, title: STREET_TITLES.preflop, detail: "Deal two cards to each player." };
+  }
+  if (next.hand < prev.hand || prev.phase !== "betting") return null;
+  const moved = STREET_ORDER.indexOf(next.street) > STREET_ORDER.indexOf(prev.street);
+  return moved ? { eyebrow, title: STREET_TITLES[next.street], detail: boardHint(next) } : null;
+}
+
 /** Every chip in the middle, awarded pots excepted. */
 export function potShowing(state: ChipsState): number {
   const awarded = state.awarded.reduce(

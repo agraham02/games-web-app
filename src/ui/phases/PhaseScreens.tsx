@@ -30,10 +30,13 @@ export function RoundIntro({
   show,
   eyebrow,
   title,
+  detail,
 }: {
   show: boolean;
   eyebrow: string;
   title: string;
+  /** One line under the title: what to do now (Poker Chips' "Deal the flop"). */
+  detail?: string | null;
 }) {
   return (
     <AnimatePresence>
@@ -76,6 +79,17 @@ export function RoundIntro({
             exit={{ scaleX: 0 }}
             transition={{ ...TRANSITIONS.ui, delay: 0.14 }}
           />
+          {detail ? (
+            <motion.span
+              className="relative mt-1 max-w-[20rem] px-6 text-center text-base text-bone-200"
+              initial={{ y: 8, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -8, opacity: 0 }}
+              transition={{ ...TRANSITIONS.ui, delay: 0.18 }}
+            >
+              {detail}
+            </motion.span>
+          ) : null}
         </motion.div>
       ) : null}
     </AnimatePresence>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "@/engine/rng";
 import type { SeatId } from "@/engine/types";
-import { boardHint, handHistory, logLine, potShowing, stageLabel, undoPreview } from "./describe";
+import { boardHint, handHistory, logLine, potShowing, stageLabel, stageNews, undoPreview } from "./describe";
 import { LOG_LIMIT, createPokerChips, reduceAdmin } from "./rules";
 import type { ChipsState } from "./types";
 
@@ -86,5 +86,56 @@ describe("Poker Chips in words", () => {
     s = reduceAdmin(s, { t: "awardPot", pot: 0, winners: [1] }).state;
     expect(potShowing(s)).toBe(0);
     expect(logLine(s.log.at(-1)!, name)).toBe("Bo won 3000");
+  });
+});
+
+describe("what the table is told when the hand moves on", () => {
+  it("announces a new hand, each new street and the showdown", () => {
+    const before = def.setup({ seats: 3, rng: createRng(1) });
+    let s = hand();
+    expect(stageNews(before, s)).toEqual({
+      eyebrow: "Hand 1",
+      title: "Preflop",
+      detail: "Deal two cards to each player.",
+    });
+    let prev = s;
+    s = def.reduce(s, { t: "call" }).state;
+    // A bet is not news.
+    expect(stageNews(prev, s)).toBeNull();
+    s = def.reduce(s, { t: "call" }).state;
+    prev = s;
+    s = def.reduce(s, { t: "check" }).state;
+    expect(stageNews(prev, s)).toEqual({ eyebrow: "Hand 1", title: "The flop", detail: "Deal the flop: three cards." });
+    for (const title of ["The turn", "The river"]) {
+      prev = s;
+      for (let i = 0; i < 3; i++) s = def.reduce(s, { t: "check" }).state;
+      expect(stageNews(prev, s)?.title).toBe(title);
+    }
+    prev = s;
+    for (let i = 0; i < 3; i++) s = def.reduce(s, { t: "check" }).state;
+    expect(stageNews(prev, s)).toEqual({ eyebrow: "Hand 1", title: "Showdown", detail: "Show your hands." });
+    // Nothing on a screen's first look, nor once it has been said.
+    expect(stageNews(null, s)).toBeNull();
+    expect(stageNews(s, s)).toBeNull();
+  });
+
+  it("says nothing when a move is taken back", () => {
+    let s = hand();
+    s = def.reduce(s, { t: "call" }).state;
+    s = def.reduce(s, { t: "call" }).state;
+    const preflop = s;
+    s = def.reduce(s, { t: "check" }).state;
+    // Undo puts the preflop position back: the street went backwards.
+    expect(stageNews(s, preflop)).toBeNull();
+  });
+
+  it("goes straight to the showdown when everybody is all in", () => {
+    let s = hand();
+    const prev = s;
+    s = def.reduce(s, { t: "allIn" }).state;
+    s = def.reduce(s, { t: "fold" }).state;
+    s = def.reduce(s, { t: "call" }).state;
+    expect(stageNews(prev, s)?.title).toBe("Showdown");
+    expect(stageNews(prev, s)?.detail).toMatch(/deal out the rest of the board/);
   });
 });

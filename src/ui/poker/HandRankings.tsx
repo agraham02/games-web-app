@@ -7,17 +7,21 @@
  *
  * The cards are small faces drawn here rather than the table's `CardFace`,
  * which is built at hand size for the felt: these sit five to a row in a
- * phone-width sheet and only need a rank and a suit to be read.
+ * phone-width sheet and only need a rank and a suit to be read. The cards
+ * that only fill out the five (a pair's three kickers) are dimmed, so the
+ * eye goes to the ones that make the hand.
  */
 
 import { isRed, parseCard, SUIT_GLYPH, SUIT_NAME } from "@/games/_shared/cards";
 import { HAND_CATEGORY_INFO, type HandCategory } from "@/games/poker/hand";
 
-function MiniCard({ id }: { id: string }) {
+function MiniCard({ id, dim = false }: { id: string; dim?: boolean }) {
   const { suit, rank } = parseCard(id);
   return (
     <span
-      className="tnum inline-flex h-9 w-7 flex-col items-center justify-center rounded-[5px] bg-bone-50 text-[13px] leading-none font-bold shadow-e1 ring-1 ring-felt-950/15"
+      className={`tnum inline-flex h-9 w-7 flex-col items-center justify-center rounded-[5px] bg-bone-50 text-[13px] leading-none font-bold ring-1 ring-felt-950/15 ${
+        dim ? "opacity-35 saturate-0" : "shadow-e1"
+      }`}
       style={{ color: isRed(suit) ? "var(--color-suit-red)" : "var(--color-suit-ink)" }}
     >
       <span>{rank}</span>
@@ -32,6 +36,12 @@ const spoken = (id: string) => {
   const { suit, rank } = parseCard(id);
   return `${rank} of ${SUIT_NAME[suit]}`;
 };
+
+function exampleLabel(example: readonly string[], makes: number): string {
+  const hand = `For example: ${example.slice(0, makes).map(spoken).join(", ")}`;
+  const rest = example.slice(makes);
+  return rest.length ? `${hand}; with ${rest.map(spoken).join(", ")} not counting` : hand;
+}
 
 export function HandRankingsList({ current = null }: { current?: HandCategory | null }) {
   return (
@@ -56,13 +66,9 @@ export function HandRankingsList({ current = null }: { current?: HandCategory | 
                 <span className="text-xs text-bone-400">{entry.meaning}</span>
               </div>
             </div>
-            <div
-              role="img"
-              aria-label={`For example: ${entry.example.map(spoken).join(", ")}`}
-              className="ml-6 flex gap-1"
-            >
-              {entry.example.map((id) => (
-                <MiniCard key={id} id={id} />
+            <div role="img" aria-label={exampleLabel(entry.example, entry.makes)} className="ml-6 flex gap-1">
+              {entry.example.map((id, at) => (
+                <MiniCard key={id} id={id} dim={at >= entry.makes} />
               ))}
             </div>
           </li>

@@ -9,9 +9,13 @@ const NONE = { top: 0, bottom: 0 } as const;
  * sheet can pull its bottom edge up above it (and its top down, where iOS
  * scrolls the page to show the focused field).
  *
+ * Used by the chat sheet, and by Poker Chips while a bet is typed (the
+ * betting bar is at the bottom of the screen, where the keyboard opens,
+ * and `body` cannot scroll it into view).
+ *
  * The visual viewport is what the keyboard shrinks, on iOS and on Android
- * alike; the layout viewport stays put. Measuring it here, for the one
- * sheet that needs it, is what lets the page keep its default
+ * alike; the layout viewport stays put. Measuring it here, only while a
+ * field is being typed in, is what lets the page keep its default
  * `interactive-widget` — the alternative, resizing the whole layout to the
  * keyboard, would re-lay the table out under the chat every time a player
  * started typing.

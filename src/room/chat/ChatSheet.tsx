@@ -31,7 +31,7 @@ import {
 import { InfoSheet } from "@/ui/disclosure";
 import { Button } from "@/ui/primitives/Button";
 import { tintFor } from "../Roster";
-import { useKeyboardInset } from "./useKeyboardInset";
+import { useKeyboardInset } from "@/ui/useKeyboardInset";
 import { edgeFade, useSidewaysScroll } from "./useSidewaysScroll";
 
 export interface ChatSheetProps {

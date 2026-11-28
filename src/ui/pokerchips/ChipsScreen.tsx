@@ -22,14 +22,16 @@
  * `validateAdmin` the engine will hold them to.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { History, ListOrdered, Settings as SettingsIcon, SlidersHorizontal } from "lucide-react";
 import type { SeatId } from "@/engine/types";
-import { stageLabel, undoPreview } from "@/games/pokerchips/describe";
+import { stageLabel, stageNews, undoPreview, type Stage, type StageNews } from "@/games/pokerchips/describe";
 import type { ChipsAction, ChipsAdminAction, ChipsState } from "@/games/pokerchips/types";
 import { GAMES } from "@/session/registry";
 import { GameToaster } from "@/ui/disclosure";
+import { RoundIntro } from "@/ui/phases/PhaseScreens";
 import { Button } from "@/ui/primitives/Button";
+import { useKeyboardInset } from "@/ui/useKeyboardInset";
 import {
   AwardPanel,
   chips,
@@ -47,6 +49,39 @@ const DOUBLE_TAP_MS = 500;
 /** How long a position that has been answered ignores another answer: time
  * for the server to reply, and short enough to try again if it never does. */
 const REPLY_WAIT_MS = 3000;
+/** How long a new street is announced over the table: long enough to read
+ * two lines, short enough not to be in the way of the first bet. */
+const STAGE_NEWS_MS = 1800;
+
+/**
+ * The announcement for the hand moving on, while it shows. Every screen at
+ * the table works it out for itself from the positions it is shown, so
+ * everybody sees it at once and nothing has to be sent for it.
+ */
+function useStageNews(state: ChipsState): { open: boolean; news: StageNews | null } {
+  const stage: Stage = { hand: state.hand, phase: state.phase, street: state.street };
+  const key = `${stage.hand}:${stage.phase}:${stage.street}`;
+  const [seen, setSeen] = useState<{ key: string; stage: Stage }>({ key, stage });
+  // The last announcement, kept after it closes so its words stay put
+  // while it fades out.
+  const [news, setNews] = useState<StageNews | null>(null);
+  const [open, setOpen] = useState(false);
+  // Worked out while rendering (React's "adjusting state when a prop
+  // changes"), so the announcement is up in the same paint as the street.
+  if (seen.key !== key) {
+    const next = stageNews(seen.stage, state);
+    setSeen({ key, stage });
+    if (next) setNews(next);
+    // An undo closes one that is showing: what it said is no longer so.
+    setOpen(next !== null);
+  }
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => setOpen(false), STAGE_NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [open, news]);
+  return { open, news };
+}
 
 export interface ChipsScreenProps {
   state: ChipsState;
@@ -104,6 +139,13 @@ export function ChipsScreen({
   const [toolsOpen, setToolsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [rankingsOpen, setRankingsOpen] = useState(false);
+  const stageAnnouncement = useStageNews(state);
+  // While a figure is being typed into the betting bar, the page stops at
+  // the top of the on-screen keyboard, so the field is above it rather than
+  // under it. The page itself cannot scroll (`body` does not), so nothing
+  // else would move it.
+  const [typing, setTyping] = useState(false);
+  const keyboard = useKeyboardInset(typing);
 
   // One press per position. On a slow connection a second tap would be taken
   // as the NEXT decision (checking the flop you meant to check once before
@@ -195,7 +237,11 @@ export function ChipsScreen({
   );
 
   return (
-    <main data-game="pokerchips" className="flex h-svh flex-col bg-felt-950 text-bone-100">
+    <main
+      data-game="pokerchips"
+      className="relative flex h-svh flex-col bg-felt-950 text-bone-100"
+      style={typing ? { paddingTop: keyboard.top, paddingBottom: keyboard.bottom } : undefined}
+    >
       <GameToaster top={64} />
 
       <header className="flex items-center gap-2 border-b border-bone-50/8 px-4 py-2.5">
@@ -259,13 +305,29 @@ export function ChipsScreen({
           </div>
           {/* Never so tall (nine names to pick a winner from) that the
               table above it is gone: it scrolls inside itself instead. */}
-          <footer className="max-h-[78svh] overflow-y-auto border-t border-bone-50/8 bg-felt-900/80 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] short:landscape:max-h-none short:landscape:flex short:landscape:w-[min(46%,24rem)] short:landscape:shrink-0 short:landscape:flex-col short:landscape:overflow-y-auto short:landscape:border-t-0 short:landscape:border-l short:landscape:pt-2 short:landscape:pr-[max(env(safe-area-inset-right),16px)]">
+          <footer
+            onFocus={(e) => {
+              if (e.target instanceof HTMLInputElement) setTyping(true);
+            }}
+            onBlur={(e) => {
+              if (e.target instanceof HTMLInputElement) setTyping(false);
+            }}
+            className="max-h-[78svh] overflow-y-auto border-t border-bone-50/8 bg-felt-900/80 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] short:landscape:max-h-none short:landscape:flex short:landscape:w-[min(46%,24rem)] short:landscape:shrink-0 short:landscape:flex-col short:landscape:overflow-y-auto short:landscape:border-t-0 short:landscape:border-l short:landscape:pt-2 short:landscape:pr-[max(env(safe-area-inset-right),16px)]">
             {/* `my-auto` rather than `justify-center`: a panel taller than
                 the column pins to its top and scrolls. */}
             <div className="mx-auto w-full max-w-xl short:landscape:my-auto">{panel}</div>
           </footer>
         </div>
       )}
+
+      {/* Over everything and catching no taps: the table can still be
+          played through it, and it goes by itself. */}
+      <RoundIntro
+        show={stageAnnouncement.open}
+        eyebrow={stageAnnouncement.news?.eyebrow ?? ""}
+        title={stageAnnouncement.news?.title ?? ""}
+        detail={stageAnnouncement.news?.detail}
+      />
 
       <HandRankingsSheet open={rankingsOpen} onClose={() => setRankingsOpen(false)} />
       <HistorySheet open={historyOpen} onClose={() => setHistoryOpen(false)} state={state} name={name} />
