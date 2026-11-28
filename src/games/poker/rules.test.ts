@@ -4,6 +4,7 @@ import { gapAfter } from "@/motion/choreographer";
 import { DURATION } from "@/motion/presets";
 import { createRng } from "@/engine/rng";
 import { createPoker } from "./rules";
+import { betRange, deriveStreet, potTotal } from "./state";
 import type { PokerAction, PokerState } from "./types";
 
 const definition = createPoker(2000, 20);
@@ -201,35 +202,77 @@ describe("all-in below the blind", () => {
   });
 });
 
-describe("the incomplete-raise cap", () => {
-  it("closes betting for the rest of the street once a short all-in raise lands", () => {
-    const rng = createRng(21);
-    const d = createPoker(1, 20);
-    let state = d.setup({ seats: 3, rng });
-    // Seat 0 opens for a full raise; seat 1 is too short to make
-    // another FULL raise but can still shove for more than a call.
-    state = { ...state, stacks: { 0: 1000, 1: 45, 2: 1000 } };
-    const r = d.startRound!(state, rng);
-    state = r.state;
+describe("a short all-in", () => {
+  /** Three-handed, dealt, with the seats named in the order they act. */
+  function dealt(seed: number) {
+    const rng = createRng(seed);
+    const d = createPoker(1000, 20);
+    const state = d.startRound!(d.setup({ seats: 3, rng }), rng).state;
+    const [first, second, third] = state.toAct as [number, number, number];
+    return { d, state, first, second, third };
+  }
+  const kinds = (d: ReturnType<typeof createPoker>, s: PokerState) =>
+    d.legalActions(s, d.currentSeat(s)!).map((a) => a.t);
 
-    // Drive it: whoever's first bets 60 (a full opening raise over the
-    // 20 BB), then the short stack shoves all-in for 45 total (less
-    // than a full raise increment of 60 more).
-    const opener = d.currentSeat(state)!;
-    state = d.reduce(state, { t: "bet", to: 60 }).state;
-    if (d.isRoundOver!(state)) return; // Runout beat us to it on this seed.
-    const shortSeat = 1;
-    if (d.currentSeat(state) === shortSeat) {
-      state = d.reduce(state, { t: "raise", to: 45 }).state;
-      expect(state.raiseCapped).toBe(true);
-      // Nobody still owed a response may raise further this street.
-      const remaining = d.currentSeat(state);
-      if (remaining !== null && !state.pendingShowdown) {
-        const legal = d.legalActions(state, remaining);
-        expect(legal.some((a) => a.t === "bet" || a.t === "raise")).toBe(false);
+  it("does not reopen the raising for the players who already acted", () => {
+    const { d, state, third } = dealt(21);
+    // The big blind has 90 in all: 20 posted, 70 behind.
+    let s: PokerState = { ...state, stacks: { ...state.stacks, [third]: 70 } };
+    s = d.reduce(s, { t: "raise", to: 60 }).state;
+    s = d.reduce(s, { t: "call" }).state;
+    // 90 is 30 more than 60: short of a full raise of 40.
+    s = d.reduce(s, { t: "raise", to: 90 }).state;
+    expect(kinds(d, s)).toEqual(["fold", "call"]);
+    expect(d.validate!(s, d.currentSeat(s)!, { t: "raise", to: 200 })).toBe("illegal-action");
+    s = d.reduce(s, { t: "call" }).state;
+    expect(kinds(d, s)).toEqual(["fold", "call"]);
+  });
+
+  it("leaves a player who has not acted free to raise over it", () => {
+    const { d, state, second } = dealt(21);
+    // The small blind has 90 in all: 10 posted, 80 behind.
+    let s: PokerState = { ...state, stacks: { ...state.stacks, [second]: 80 } };
+    s = d.reduce(s, { t: "raise", to: 60 }).state;
+    s = d.reduce(s, { t: "raise", to: 90 }).state;
+    expect(kinds(d, s)).toEqual(["fold", "call", "raise"]);
+  });
+
+  it("offers a stack that cannot cover the call a call, never a raise", () => {
+    const { d, state, second } = dealt(21);
+    let s: PokerState = { ...state, stacks: { ...state.stacks, [second]: 30 } };
+    s = d.reduce(s, { t: "raise", to: 200 }).state;
+    expect(kinds(d, s)).toEqual(["fold", "call"]);
+  });
+});
+
+describe("the chips and the cards", () => {
+  it("keep every chip, and keep the street in step with the board, over whole matches", () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const rng = createRng(seed);
+      const d = createPoker(200, 20);
+      let state = d.setup({ seats: 4, rng });
+      const total = 800;
+      for (let hand = 0; hand < 30 && !d.isOver(state); hand++) {
+        state = d.startRound!(state, rng).state;
+        for (let i = 0; i < 80 && !d.isRoundOver!(state); i++) {
+          const seat = d.currentSeat(state)!;
+          const legal = d.legalActions(state, seat);
+          const picked = legal[rng.int(legal.length)]!;
+          const action: PokerAction =
+            (picked.t === "bet" || picked.t === "raise") && rng.next() < 0.3
+              ? { t: picked.t, to: betRange(state, seat).max }
+              : picked;
+          expect(d.validate!(state, seat, action)).toBeNull();
+          const next = d.reduce(state, action).state;
+          expect(next).not.toBe(state);
+          state = next;
+          expect(state.street).toBe(deriveStreet(state));
+          const inPot = state.result ? 0 : potTotal(state);
+          expect(Object.values(state.stacks).reduce((a, b) => a + b, 0) + inPot).toBe(total);
+        }
+        expect(d.isRoundOver!(state)).toBe(true);
       }
     }
-    void opener;
   });
 });
 

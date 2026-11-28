@@ -734,7 +734,8 @@ cannot tell those from a phone locking, so an unexpected drop gets
 pure room, so a seat holder whose game ends while they are away gets a
 fresh 20s from then. A room is destroyed the moment its last member goes
 (`displace`); `EMPTY_ROOM_TTL_MS` is now only the backstop for a room held
-open by an unanswered knock, and knockers are told when any room goes
+open by an unanswered knock (a humans-only game in progress is kept far
+longer, see `ABSENT_TABLE_TTL_MS`), and knockers are told when any room goes
 (`onRoomDestroyed`). Joining a room nobody is left in makes you its
 leader, straight in even if it was private — there is nobody to ask.
 
@@ -1535,13 +1536,27 @@ Poker Chips (game 9, 2026-11-27) is real cards on a real table with phones as
 the chips, and it needed three seams no earlier game did. Each is optional,
 and a game that does not ask for one is unchanged.
 
-- **`GameEntry.humansOnly`.** No solo route or home "Play solo", no bot seats
-  (the lobby's seat count is the room's size, `lobbySeats`), no turn timer, no
+- **`GameEntry.humansOnly`.** No solo game against bots, no bot seats (the
+  lobby's seat count is the room's players, `lobbySeats`), no turn timer, no
   auto-continue, and the session is told every seat is live, so a dropped
   player's turn WAITS. The room still knows who is connected: the frame's
   `botSeats` is who is away. A bot folding the hand of somebody sitting at the
   table is the bug this prevents. The suites that play a game to the end with
   bots skip these games, and say why.
+- **Nor does its table end because everybody dropped.** Every other game ends
+  once no seat is live; this one is the only record of the chips, so it ends
+  only once no seat belongs to anybody (`endIfAllBots`), the empty room is
+  kept an hour (`ABSENT_TABLE_TTL_MS`) and the server stays awake for it
+  (`keepsServerAwake`). A deploy or a restart still ends it: rooms are in
+  memory.
+- **A table screen** (`Member.screen`, `isTableScreen`) is a TV or tablet that
+  watches: no seat, not counted as a player, brought to the table at the
+  start, kept through a drop (`isKept`) but never left holding the lead.
+- **`GameDefinition.timed`.** The engine has no clock: the driver passes
+  `now` to `startRound` and `admin.reduce`, and frames carry `serverNow`. The
+  blind timer (`pokerchips/blinds.ts`) works its level out from playing time,
+  so an undone deal cannot lose one. A deal that returns the same state is a
+  refusal: said, not remembered for undo.
 - **`GameDefinition.admin`.** Moves for the TABLE, not a seat: the `admin`
   message, gated by `mayContinueRound` (the leader while at the table), then
   by the game's own `admin.validate`, which has to check shape too. `actsFor`
@@ -1554,7 +1569,16 @@ and a game that does not ask for one is unchanged.
   game where taking a move back is fair: everything public, nothing random.
 
 Its betting is `games/_shared/holdemBetting.ts`, a cardless engine with the
-real short-all-in rule; digital Poker is meant to move onto it.
+real short-all-in rule, which digital Poker plays by too: a change to how
+betting works is made there, once. Digital Poker keeps its own betting panel
+(measured to sit under a felt); the two share the engine and `betPresets`.
+
+The screen is `ui/pokerchips`: one `ChipsScreen` for your own phone, the
+table screen and the one-phone mode. That last one (`/play/pokerchips`) has no
+room or session — `localNight.ts` drives the definition through the same
+`validate` gates, and `nightStore.ts` saves it after every move. The
+end-of-night chip summary (`TallyView`) is computed with the settle-up and
+lives exactly as long, money or not.
 
 ## Adding a game
 

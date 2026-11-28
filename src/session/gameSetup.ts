@@ -502,6 +502,7 @@ const POKER_CHIPS: GameSetupSpec = {
       max: 500,
       step: 1,
       default: 0,
+      format: (n) => (n === 0 ? "No" : String(n)),
       unit: () => "ante",
     },
     {
@@ -515,6 +516,25 @@ const POKER_CHIPS: GameSetupSpec = {
           : `On: a player who runs out can buy another ${stack} chips between hands.`;
       },
       default: true,
+    },
+    {
+      kind: "choice",
+      key: "blindMinutes",
+      label: "Blind timer",
+      hint: (s) => {
+        const minutes = (s.blindMinutes as number) ?? 0;
+        if (minutes <= 0) return "Off: the blinds stay the same all game.";
+        const big = (s.bigBlind as number) ?? 10;
+        return `Every ${minutes} minutes of play the big blind goes up: ${big}, ${big * 2}, ${big * 3}, ${big * 4}, ${big * 6}… from the next hand.`;
+      },
+      choices: [
+        { value: 0, label: "Off" },
+        { value: 10, label: "10 min" },
+        { value: 15, label: "15 min" },
+        { value: 20, label: "20 min" },
+        { value: 30, label: "30 min" },
+      ],
+      default: 0,
     },
     {
       // Real money, for the payments shown at the end (`settle.ts`). Rebuys

@@ -374,7 +374,13 @@ export class GameSession<S, A> {
     // nobody is at any more.
     this.clearHold();
     this.clearDeadline();
-    const { state: next, events } = this.definition.startRound(this.state, this.rng);
+    const { state: next, events } = this.definition.startRound(this.state, this.rng, this.clock.now());
+    // A deal the game turned down (Poker Chips, paused or short of players)
+    // is only its reason, said: no new round, and nothing to take back.
+    if (next === this.state) {
+      this.emit(events, null);
+      return;
+    }
     // The very first deal has nothing before it worth going back to.
     if (this.seq > 0) this.remember();
     this.state = next;
@@ -429,7 +435,7 @@ export class GameSession<S, A> {
     this.clearDeadline();
     this.clearHold();
     this.remember();
-    const { state: next, events } = admin.reduce(this.state, action);
+    const { state: next, events } = admin.reduce(this.state, action, this.clock.now());
     this.state = next;
     this.last = null;
     this.emit(events, null);

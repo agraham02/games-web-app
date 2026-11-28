@@ -15,7 +15,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "Table Games",
     short_name: "Table Games",
-    description: "Eight table games — Spades, Dominoes, Poker, Rummy 500, BS, Left Right Center, Chromaly and Mind Meld — with friends in a room, or on your own.",
+    description: "Nine table games — Spades, Dominoes, Poker, Rummy 500, BS, Left Right Center, Chromaly, Mind Meld and Poker Chips — with friends in a room, or on your own.",
     start_url: "/",
     scope: "/",
     display: "standalone",

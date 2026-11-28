@@ -113,6 +113,8 @@ export type ClientMessage =
   | ({ t: "setTurnTimer"; on?: boolean; seconds?: number } & Addressed)
   /** Leader only, between games: mask rude words in chat, and refuse them in Mind Meld. */
   | ({ t: "setProfanityFilter"; on: boolean } & Addressed)
+  /** Your own device, between games: a table screen that is not dealt in. */
+  | ({ t: "setScreen"; on: boolean } & Addressed)
   /** "I'm back" — after the turn timer handed your seat to a bot. */
   | ({ t: "resume" } & Addressed)
   /**
@@ -177,6 +179,8 @@ export interface MemberView {
   idle: boolean;
   /** Their connection is slow right now (see `LinkMonitor`). */
   weak: boolean;
+  /** A table screen: it watches, and is never dealt in (`isTableScreen`). */
+  screen: boolean;
 }
 
 export interface RoomView {
@@ -220,6 +224,8 @@ export interface RoomView {
    * a game with no stake set, and before any game.
    */
   settlement: SettlementView | null;
+  /** The last Poker Chips game's chips, kept as long as `settlement` is. */
+  tally: TallyView | null;
   /**
    * Whether you may type, or only send the table-safe quick replies: the
    * latter while a partnership hand you hold a seat in is being played.
@@ -255,6 +261,22 @@ export interface SettlementView {
 }
 
 /**
+ * The end of a Poker Chips game: each seat's chips bought and finished with
+ * (`chipStandings`). Sent whether or not the chips were money.
+ */
+export interface TallyView {
+  rows: Array<{
+    /** Who held the seat last. */
+    session: SessionId;
+    name: string;
+    /** Who held it before them, oldest first. */
+    earlier: string[];
+    bought: number;
+    final: number;
+  }>;
+}
+
+/**
  * One batch of things that happened at the table, already redacted for the
  * recipient. Every field is per-viewer: two people in the same room get
  * different `events`, different `state` and different `placements` out of
@@ -287,6 +309,9 @@ export interface FrameView {
   botSeats: SeatId[];
   /** In a game that allows undo: whether there is a move to take back. */
   canUndo?: boolean;
+  /** In a `timed` game: the server's clock as this frame was built, so a
+   * screen can count down from times in the state. */
+  serverNow?: number;
   /**
    * The move that produced this frame, for a screen that needs to show
    * WHAT just happened rather than only its effect — LRC's dice overlay
@@ -462,6 +487,7 @@ export type ServerMessage =
        * travels with the news or nobody sees it.
        */
       settlement?: SettlementView | null;
+      tally?: TallyView | null;
     }
   /** Waiting on a private room's leader to decide. */
   | { t: "pending"; code: RoomCode }
@@ -609,6 +635,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 
     case "setProfanityFilter":
       return typeof data.on === "boolean" ? { t: "setProfanityFilter", on: data.on, reqId } : null;
+
+    case "setScreen":
+      return typeof data.on === "boolean" ? { t: "setScreen", on: data.on, reqId } : null;
 
     case "bye":
       return { t: "bye" };

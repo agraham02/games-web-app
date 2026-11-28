@@ -33,6 +33,7 @@ export type ChipsLogEntry = { hand: number } & (
   | { k: "button"; seat: SeatId }
   | { k: "sit"; seat: SeatId; out: boolean }
   | { k: "pause"; paused: boolean }
+  | { k: "blinds"; smallBlind: number; bigBlind: number; ante: number }
 );
 
 export interface ChipsHandResult {
@@ -48,6 +49,18 @@ export interface ChipsState extends BettingState {
   startingStack: number;
   /** Whether a busted seat may buy back in. */
   rebuys: boolean;
+  /** Minutes at each blind level; 0 when the blinds never go up. */
+  blindMinutes: number;
+  /** What the first level is played at: every level multiplies these. */
+  baseBlinds: { smallBlind: number; bigBlind: number; ante: number };
+  /** The blind level the last hand was dealt at, from 0. */
+  level: number;
+  /**
+   * The blind clock, in the server's time: playing time banked before it
+   * last started, and when that was, or null while it is stopped (before
+   * the first deal, and while paused).
+   */
+  clock: { banked: number; since: number | null };
   phase: ChipsPhase;
   /**
    * Set when the betting ended before the river because nobody could bet

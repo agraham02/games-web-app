@@ -34,7 +34,7 @@ const sourceSerif = localFont({
 
 export const metadata: Metadata = {
   title: "Table Games",
-  description: "Eight table games — Spades, Dominoes, Poker, Rummy 500, BS, Left Right Center, Chromaly and Mind Meld — with friends in a room, or on your own.",
+  description: "Nine table games — Spades, Dominoes, Poker, Rummy 500, BS, Left Right Center, Chromaly, Mind Meld and Poker Chips — with friends in a room, or on your own.",
   // Added to an iPhone's Home Screen, it opens as an app under this name.
   // A black status bar rather than a translucent one: the setup screens'
   // top padding is shorter than the status bar, and would sit under it.

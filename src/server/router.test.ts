@@ -2000,15 +2000,15 @@ describe("the server, in process", () => {
     it("knows whether anybody is connected, for the keep-awake check", () => {
       // What `KeepAwake` asks before it makes any request: a service
       // should stay awake exactly while a person is in it.
-      expect(registry.hasConnections()).toBe(false);
+      expect(registry.keepsServerAwake()).toBe(false);
 
       const { peer } = host("keeper");
-      expect(registry.hasConnections()).toBe(true);
+      expect(registry.keepsServerAwake()).toBe(true);
 
       router.onClose(peer);
       // A room outlives its last member by a minute, but nobody is IN it.
       expect(registry.size).toBe(1);
-      expect(registry.hasConnections()).toBe(false);
+      expect(registry.keepsServerAwake()).toBe(false);
     });
 
     it("counts a message in bytes rather than in UTF-16 code units", () => {

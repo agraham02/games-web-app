@@ -5,6 +5,7 @@
 
 import type { SeatId } from "@/engine/types";
 import { potTotal } from "@/games/_shared/holdemBetting";
+import { LOG_LIMIT } from "./rules";
 import type { ChipsLogEntry, ChipsState } from "./types";
 
 const STREET_NAMES = { preflop: "Preflop", flop: "Flop", turn: "Turn", river: "River" } as const;
@@ -93,8 +94,37 @@ export function logLine(entry: ChipsLogEntry, name: (seat: SeatId) => string): s
       return `${name(entry.seat)} ${entry.out ? "sat out" : "sat back in"}`;
     case "pause":
       return entry.paused ? "The table was paused" : "Play resumed";
+    case "blinds":
+      return `Blinds went up to ${entry.smallBlind}/${entry.bigBlind}${entry.ante > 0 ? `, ante ${entry.ante}` : ""}`;
   }
   return "";
+}
+
+export interface HandRecord {
+  hand: number;
+  lines: string[];
+}
+
+/**
+ * The hands played, newest first, each in the order it happened. The log is
+ * capped (`LOG_LIMIT`), so once it is full its oldest hand may be missing its
+ * start: that one is left out, and `trimmed` says older hands are gone.
+ */
+export function handHistory(
+  state: Pick<ChipsState, "log">,
+  name: (seat: SeatId) => string,
+): { hands: HandRecord[]; trimmed: boolean } {
+  const hands: HandRecord[] = [];
+  for (const entry of state.log) {
+    // Hand 0 is the table before the first deal (a pause, a button moved).
+    if (entry.hand === 0) continue;
+    const last = hands[hands.length - 1];
+    if (last && last.hand === entry.hand) last.lines.push(logLine(entry, name));
+    else hands.push({ hand: entry.hand, lines: [logLine(entry, name)] });
+  }
+  const trimmed = state.log.length >= LOG_LIMIT;
+  if (trimmed) hands.shift();
+  return { hands: hands.reverse(), trimmed };
 }
 
 /**

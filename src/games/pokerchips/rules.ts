@@ -13,6 +13,9 @@
  *  4. Once every pot is paid the hand is over, and the next waits for the
  *     leader, at the dealer's pace (`nextRound`).
  *
+ * With a blind timer on, the blinds go up with the time played, from the
+ * next deal after each level runs out (`blinds.ts`).
+ *
  * The leader's other moves (`ChipsAdminAction`) are the table's
  * housekeeping. None of them is ever made by a bot or a timer: at a real
  * table a player whose phone has died is still sitting there, so the game
@@ -40,6 +43,7 @@ import {
   type BetStep,
   type Post,
 } from "@/games/_shared/holdemBetting";
+import { blindsAt, levelAt, startClock, stopClock } from "./blinds";
 import type {
   ChipsAction,
   ChipsAdminAction,
@@ -61,6 +65,8 @@ export interface ChipsOptions {
   smallBlind?: number;
   ante?: number;
   rebuys?: boolean;
+  /** Minutes at each blind level; 0 (the default) for blinds that stay. */
+  blindMinutes?: number;
 }
 
 /* ============================================================
@@ -76,11 +82,18 @@ export function makeSetup(opts: ChipsOptions) {
       stacks[s] = opts.startingStack;
       boughtIn[s] = opts.startingStack;
     }
-    return {
-      seats,
+    const baseBlinds = {
       smallBlind: opts.smallBlind ?? Math.max(1, Math.round(opts.bigBlind / 2)),
       bigBlind: opts.bigBlind,
       ante: opts.ante ?? 0,
+    };
+    return {
+      seats,
+      ...baseBlinds,
+      baseBlinds,
+      blindMinutes: opts.blindMinutes ?? 0,
+      level: 0,
+      clock: { banked: 0, since: null },
       button: 0,
       stacks,
       street: "preflop",
@@ -123,7 +136,11 @@ function withLog(state: ChipsState, ...entries: ChipsLogEntry[]): ChipsState {
   return { ...state, log: log.length > LOG_LIMIT ? log.slice(log.length - LOG_LIMIT) : log };
 }
 
-export function startRound(state: ChipsState, rng: Rng): ReduceResult<ChipsState> {
+export function startRound(state: ChipsState, rng: Rng, now = 0): ReduceResult<ChipsState> {
+  // A hand dealt into a paused table would be a hand nobody could play.
+  if (state.paused) {
+    return { state, events: [{ t: "announce", text: "Resume play to deal", tone: "info" }] };
+  }
   const dealt = dealable(state);
   if (dealt.length < 2) {
     return {
@@ -141,7 +158,32 @@ export function startRound(state: ChipsState, rng: Rng): ReduceResult<ChipsState
   } else {
     button = state.hand === 0 ? rng.pick(dealt) : nextButton(state.button, dealt, state.seats);
   }
-  return dealHand({ ...state, hand: state.hand + 1 }, button, dealt);
+  const raised = raiseBlinds({ ...state, hand: state.hand + 1 }, now);
+  const dealtHand = dealHand(raised.state, button, dealt);
+  return { state: dealtHand.state, events: [...raised.events, ...dealtHand.events] };
+}
+
+/**
+ * The blinds for the hand about to be dealt: the level the playing time has
+ * reached. The first deal starts the clock.
+ */
+function raiseBlinds(state: ChipsState, now: number): ReduceResult<ChipsState> {
+  if (state.blindMinutes <= 0) return { state, events: [] };
+  const timed = { ...state, clock: startClock(state.clock, now) };
+  const level = levelAt(timed, now);
+  if (level === timed.level) return { state: timed, events: [] };
+  const blinds = blindsAt(timed.baseBlinds, level);
+  const ante = blinds.ante > 0 ? `, ante ${blinds.ante}` : "";
+  return {
+    state: withLog({ ...timed, ...blinds, level }, { hand: timed.hand, k: "blinds", ...blinds }),
+    events: [
+      {
+        t: "announce",
+        text: `Blinds go up to ${blinds.smallBlind}/${blinds.bigBlind}${ante}`,
+        tone: "info",
+      },
+    ],
+  };
 }
 
 function dealHand(state: ChipsState, button: SeatId, dealt: readonly SeatId[]): ReduceResult<ChipsState> {
@@ -452,7 +494,7 @@ export function validateAdmin(state: ChipsState, raw: unknown): string | null {
 }
 
 /** Assumes `validateAdmin` passed. */
-export function reduceAdmin(state: ChipsState, raw: unknown): ReduceResult<ChipsState> {
+export function reduceAdmin(state: ChipsState, raw: unknown, now = 0): ReduceResult<ChipsState> {
   const a = raw as ChipsAdminAction;
   const hand = state.hand;
   switch (a.t) {
@@ -525,8 +567,16 @@ export function reduceAdmin(state: ChipsState, raw: unknown): ReduceResult<Chips
     case "pause":
     case "resume": {
       const paused = a.t === "pause";
+      // The blind clock counts playing time. It starts with the first deal,
+      // so a pause before that has nothing to stop or restart.
+      const clock =
+        state.blindMinutes <= 0 || state.hand === 0
+          ? state.clock
+          : paused
+            ? stopClock(state.clock, now)
+            : startClock(state.clock, now);
       return {
-        state: withLog({ ...state, paused }, { hand, k: "pause", paused }),
+        state: withLog({ ...state, paused, clock }, { hand, k: "pause", paused }),
         events: [{ t: "announce", text: paused ? "The table is paused" : "Play on", tone: "info" }],
       };
     }
@@ -581,6 +631,7 @@ export function createPokerChips(opts: ChipsOptions): GameDefinition<ChipsState,
     minSeats: MIN_SEATS,
     maxSeats: MAX_SEATS,
     setup: makeSetup(opts),
+    timed: true,
     reduce,
     legalActions,
     validate,

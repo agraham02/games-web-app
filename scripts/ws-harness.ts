@@ -25,6 +25,7 @@ import { rummyDeck } from "../src/games/rummy/cards";
 import { PROTOCOL_VERSION } from "../src/session/protocol";
 import { createChromaly } from "../src/games/chromaly/rules";
 import type { ChromalyState } from "../src/games/chromaly/types";
+import type { ChipsState } from "../src/games/pokerchips/types";
 import { createSpades } from "../src/games/spades/rules";
 import type { SpadesState } from "../src/games/spades/types";
 import { TURN_GRACE_MS } from "../src/session/GameSession";
@@ -222,6 +223,49 @@ function seatsOf(clients: Client[]): number[] {
     return (frame.frame as { seat: number }).seat;
   });
 }
+
+/* ---------- Poker Chips ---------- */
+
+/** A Poker Chips frame, as one client has it now. */
+function chipsFrame(c: Client): { seat: number | null; currentSeat: number | null; state: ChipsState } {
+  const frame = c.latest("frame");
+  assert(frame, "expected a Poker Chips frame");
+  return frame.frame as { seat: number | null; currentSeat: number | null; state: ChipsState };
+}
+
+/** Ada (leader) and the others, Poker Chips dealt. */
+async function chipsTable(tag: string, names = ["Ada", "Bo", "Cy"]) {
+  const { code, clients } = await party(tag, names.length, names);
+  const host = clients[0]!;
+  host.send({ t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" });
+  host.send({ t: "startGame" });
+  for (const c of clients) await c.until((m) => m.t === "frame");
+  return { code, clients, host };
+}
+
+/** Sends from `c` and waits for the position every watcher has to move to. */
+async function moves(c: Client, watcher: Client, message: unknown): Promise<void> {
+  const before = watcher.inbox.filter((m) => m.t === "frame").length;
+  c.send(message);
+  await watcher.until(() => watcher.inbox.filter((m) => m.t === "frame").length > before);
+}
+
+/** Sends something that must be refused, and checks nothing moved. */
+async function refused(c: Client, watcher: Client, message: unknown): Promise<void> {
+  const before = JSON.stringify(chipsFrame(watcher).state);
+  c.clearErrors();
+  c.send(message);
+  await c.until((m) => m.t === "error");
+  await sleep(100);
+  assert(JSON.stringify(chipsFrame(watcher).state) === before, `${JSON.stringify(message)} moved the table`);
+}
+
+const clientOnTurn = (clients: Client[]) => {
+  const seat = chipsFrame(clients[0]!).currentSeat;
+  const found = clients.find((c) => chipsFrame(c).seat === seat);
+  assert(found, `nobody holds seat ${seat}`);
+  return found;
+};
 
 /** Creates a room and returns its code. */
 async function hostRoom(c: Client, name = "Host"): Promise<string> {
@@ -1813,6 +1857,106 @@ async function main(): Promise<void> {
       if ((await fingerprintOf(code)) !== before) movedAt = Date.now();
     }
     assert(movedAt && movedAt <= shownEnd + TURN_GRACE_MS + 600, "the move was put off by the reconnect");
+  });
+
+  await scenario("Poker Chips takes table moves from its leader only, and only well-formed ones", async () => {
+    const { clients, host } = await chipsTable("chips-lead");
+    const bo = clients[1]!;
+    await moves(clientOnTurn(clients), host, { t: "action", action: { t: "call" } });
+
+    await refused(bo, host, { t: "undo" });
+    await refused(bo, host, { t: "admin", action: { t: "pause" } });
+    // Mid-betting there is no pot to award, whoever asks.
+    await refused(host, host, { t: "admin", action: { t: "awardPot", pot: 0, winners: [0] } });
+    for (const action of [
+      null,
+      "pause",
+      { t: "adjustStack", seat: 0, to: -5 },
+      { t: "adjustStack", seat: 99, to: 5 },
+      { t: "rebuy", seat: "0" },
+      { t: "nonsense" },
+      // Nor may the leader act for somebody who is sitting right there.
+      { t: "actFor", seat: chipsFrame(host).currentSeat, action: { t: "fold" } },
+    ]) {
+      await refused(host, host, { t: "admin", action });
+    }
+    // And a bet nobody could make.
+    const mover = clientOnTurn(clients);
+    for (const to of ["lots", -1, 1.5, 10_000_000]) {
+      await refused(mover, host, { t: "action", action: { t: "raise", to } });
+    }
+  });
+
+  await scenario("Poker Chips waits for a player who drops, and the leader can act for them", async () => {
+    const { clients, host } = await chipsTable("chips-drop");
+    if (clientOnTurn(clients) === host) {
+      await moves(host, host, { t: "action", action: { t: "call" } });
+    }
+    const gone = clientOnTurn(clients);
+    const seat = chipsFrame(gone).seat!;
+    gone.close();
+    await sleep(2500);
+    assert(chipsFrame(host).currentSeat === seat, "the table moved on without them");
+    assert(chipsFrame(host).state.folded[seat] === false, "their hand was folded for them");
+
+    await moves(host, host, { t: "admin", action: { t: "actFor", seat, action: { t: "fold" } } });
+    assert(chipsFrame(host).state.folded[seat] === true, "the leader's fold did not land");
+    const back = await client(gone.token);
+    await back.until((m) => m.t === "frame");
+    assert(chipsFrame(back).seat === seat, "they came back to a different seat");
+  });
+
+  await scenario("Poker Chips plays to a split pot, deals on, and sums up the night", async () => {
+    const { clients, host } = await chipsTable("chips-split");
+    for (let i = 0; i < 20 && chipsFrame(host).state.phase === "betting"; i++) {
+      const mover = clientOnTurn(clients);
+      const frame = chipsFrame(mover);
+      const owes = Math.max(...Object.values(frame.state.streetCommitted)) > frame.state.streetCommitted[frame.seat!]!;
+      await moves(mover, host, { t: "action", action: { t: owes ? "call" : "check" } });
+    }
+    assert(chipsFrame(host).state.phase === "showdown", "checking down should reach a showdown");
+    await moves(host, host, { t: "admin", action: { t: "awardPot", pot: 0, winners: [0, 1] } });
+    const paid = chipsFrame(host).state;
+    assert(paid.phase === "handOver", "the hand should be over");
+    assert(Object.values(paid.stacks).reduce((a, b) => a + b, 0) === 3000, "chips were made or lost");
+
+    await moves(host, host, { t: "nextRound" });
+    assert(chipsFrame(host).state.hand === 2, "the leader's deal did not land");
+    await moves(host, host, { t: "undo" });
+    assert(chipsFrame(host).state.hand === 1, "undo did not take the deal back");
+
+    host.send({ t: "endGame" });
+    const room = await host.until((m) => m.t === "room" && (m.room as { tally: unknown }).tally !== null);
+    const rows = (room.room as { tally: { rows: Array<{ final: number }> } }).tally.rows;
+    assert(rows.reduce((n, r) => n + r.final, 0) === 3000, "the summary does not add up");
+  });
+
+  await scenario("Poker Chips keeps the table when every phone drops", async () => {
+    const { clients, host } = await chipsTable("chips-gone");
+    const stacks = JSON.stringify(chipsFrame(host).state.stacks);
+    const token = host.token;
+    for (const c of clients) c.close();
+    await sleep(1500);
+    const back = await client(token);
+    await back.until((m) => m.t === "frame");
+    assert(JSON.stringify(chipsFrame(back).state.stacks) === stacks, "the chips changed while everybody was away");
+  });
+
+  await scenario("a table screen watches Poker Chips and is not dealt in", async () => {
+    const { clients } = await party("chips-tv", 3, ["Ada", "Bo", "TV"]);
+    const [host, , tv] = clients as [Client, Client, Client];
+    host.send({ t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" });
+    tv.send({ t: "setScreen", on: true });
+    await host.until(
+      (m) => m.t === "room" && (m.room as { members: Array<{ screen: boolean }> }).members.some((x) => x.screen),
+    );
+    host.send({ t: "startGame" });
+    await tv.until((m) => m.t === "frame");
+    const watching = chipsFrame(tv);
+    assert(watching.seat === null, `the screen was given seat ${watching.seat}`);
+    assert(watching.state.seats === 2, `dealt ${watching.state.seats} players, not 2`);
+    await refused(tv, tv, { t: "action", action: { t: "fold" } });
+    await refused(tv, tv, { t: "admin", action: { t: "pause" } });
   });
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

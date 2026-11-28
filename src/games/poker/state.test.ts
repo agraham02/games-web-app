@@ -36,7 +36,9 @@ function makeState(overrides: Partial<PokerState> & Pick<PokerState, "seats">): 
     totalCommitted: {},
     lastRaiseSize: 20,
     raisesThisStreet: 0,
-    raiseCapped: false,
+    ante: 0,
+    street: "preflop",
+    actedAt: {},
     toAct: [],
     pendingShowdown: null,
     result: null,
@@ -63,7 +65,12 @@ describe("computePots", () => {
     const totalCommitted = { 0: 50, 1: 150, 2: 300 };
     const folded = { 0: true, 1: false, 2: false };
     const layers = computePots(totalCommitted, folded);
-    expect(layers[0]).toEqual({ amount: 150, eligible: [1, 2] });
+    // The folded 50 would make a layer of its own, but the same two players
+    // can win it and the one above, so they are one pot.
+    expect(layers).toEqual([
+      { amount: 350, eligible: [1, 2] },
+      { amount: 150, eligible: [2] },
+    ]);
   });
 
   it("all-in below the blind still forms a correct layer boundary", () => {
@@ -188,6 +195,16 @@ describe("turn order — the heads-up inversion", () => {
 });
 
 describe("betting amounts", () => {
+  it("preflop, the bet to match is never less than the big blind, even when it was posted short", () => {
+    const state = makeState({
+      seats: 3,
+      streetCommitted: { 0: 0, 1: 10, 2: 12 },
+      stacks: { 0: 1000, 1: 990, 2: 0 },
+    });
+    expect(amountToCall(state, 0)).toBe(20);
+    expect(betRange(state, 0).min).toBe(40);
+  });
+
   it("amountToCall is the gap to the highest street commitment", () => {
     const state = makeState({
       seats: 3,
@@ -198,7 +215,7 @@ describe("betting amounts", () => {
   });
 
   it("betRange's min is the big blind on an opening bet, a full raise otherwise, clamped to the seat's stack", () => {
-    const opening = makeState({ seats: 3, bigBlind: 20 });
+    const opening = makeState({ seats: 3, bigBlind: 20, street: "flop" });
     expect(betRange(opening, 0)).toEqual({ min: 20, max: 1000 });
 
     const facingABet = makeState({

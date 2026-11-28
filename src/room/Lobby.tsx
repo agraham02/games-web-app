@@ -60,6 +60,7 @@ import { GameCredit } from "@/ui/GameCredit";
 import { GameOptions } from "@/ui/setup/GameOptions";
 import { readSavedSetup, saveSetup } from "@/ui/setup/savedSetup";
 import { useMediaQuery } from "@/ui/useMediaQuery";
+import { ChipsTally } from "./ChipsTally";
 import { InviteCard } from "./InviteCard";
 import { MoveDevice } from "./MoveDevice";
 import { Roster } from "./Roster";
@@ -77,6 +78,7 @@ export function Lobby({ api }: { api: RoomApi }) {
             {/* First, while there is one: after a game played for money this is
           what everybody came back to the lobby needing. It stays until the
           next game starts. */}
+            {room.tally ? <ChipsTally tally={room.tally} you={room.you} className="w-full max-w-2xl" /> : null}
             {room.settlement ? (
                 <SettleUp
                     settlement={room.settlement}
@@ -127,7 +129,9 @@ function Card({
 
 const leaderName = (room: RoomView) =>
     room.members.find((m) => m.isLeader)?.name ?? "the party leader";
-const here = (room: RoomView) => room.members.filter((m) => m.connected).length;
+/** People here who would play: a table screen watches and is not dealt in. */
+const here = (room: RoomView) => room.members.filter((m) => m.connected && !m.screen).length;
+const connectedCount = (room: RoomView) => room.members.filter((m) => m.connected).length;
 /**
  * Whether this viewer holds a seat in the running game — one a bot is playing
  * while they are in the lobby, and which is theirs to walk back to. The seat
@@ -508,7 +512,7 @@ function TablePanel({ api }: { api: RoomApi }) {
             title="Table"
             aside={
                 <span className="text-xs text-bone-400">
-                    {here(room)} of {room.members.length} here
+                    {connectedCount(room)} of {room.members.length} here
                 </span>
             }
         >
@@ -586,6 +590,15 @@ function TablePanel({ api }: { api: RoomApi }) {
                     Pick a game to set up the seats.
                 </p>
             )}
+
+            {entry?.humansOnly && !room.gameRunning ? (
+                <Toggle
+                    label="This device is the table screen"
+                    hint="For a TV or a tablet on the table: it shows the pot, the blinds and every stack, and is not dealt in."
+                    checked={room.members.find((m) => m.session === room.you)?.screen === true}
+                    onChange={api.setScreen}
+                />
+            ) : null}
 
             {here(room) >= MIN_ROOM_PLAYERS ? null : (
                 <WaitingForPeople gameId={room.gameId} />
@@ -717,7 +730,8 @@ function TurnTimerField({
  * taking that answer is one tap instead of three.
  */
 function WaitingForPeople({ gameId }: { gameId: GameId | null }) {
-    // A humans-only game has no solo version to offer meanwhile.
+    // A humans-only game has no solo version to offer meanwhile: only the
+    // whole table on one phone.
     if (gameId && GAMES[gameId].humansOnly) {
         return (
             <div className="flex flex-col items-center gap-2 rounded-lg bg-black/25 px-4 py-3 text-center">
@@ -725,6 +739,12 @@ function WaitingForPeople({ gameId }: { gameId: GameId | null }) {
                     {GAMES[gameId].name} needs {MIN_ROOM_PLAYERS} people at the
                     table. Send the link above to everyone playing.
                 </p>
+                <Link
+                    href={`/play/${gameId}`}
+                    className="text-xs font-semibold text-brass-300 underline-offset-4 hover:underline"
+                >
+                    Or pass one phone around →
+                </Link>
             </div>
         );
     }

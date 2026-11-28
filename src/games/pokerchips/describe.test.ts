@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "@/engine/rng";
 import type { SeatId } from "@/engine/types";
-import { boardHint, logLine, potShowing, stageLabel, undoPreview } from "./describe";
-import { createPokerChips, reduceAdmin } from "./rules";
+import { boardHint, handHistory, logLine, potShowing, stageLabel, undoPreview } from "./describe";
+import { LOG_LIMIT, createPokerChips, reduceAdmin } from "./rules";
 import type { ChipsState } from "./types";
 
 const def = createPokerChips({ startingStack: 1000, bigBlind: 20 });
@@ -50,6 +50,31 @@ describe("Poker Chips in words", () => {
     const entry = { hand: 1, k: "adjust", seat: 0, from: 10, to: 20 } as const;
     expect(logLine(entry, () => "You")).toBe("Your stack set to 20 (was 10)");
     expect(logLine(entry, name)).toBe("Ada's stack set to 20 (was 10)");
+  });
+
+  it("tells the hands newest first, each in order", () => {
+    let s = hand();
+    s = def.reduce(s, { t: "fold" }).state;
+    s = def.reduce(s, { t: "fold" }).state;
+    s = def.startRound!(s, createRng(1)).state;
+    const { hands, trimmed } = handHistory(s, name);
+    expect(trimmed).toBe(false);
+    expect(hands.map((h) => h.hand)).toEqual([2, 1]);
+    expect(hands[1]!.lines).toEqual([
+      "Bo posted the 10 small blind",
+      "Cy posted the 20 big blind",
+      "Ada folded",
+      "Bo folded",
+      "Cy took 30",
+    ]);
+  });
+
+  it("leaves out a hand the log can no longer tell whole", () => {
+    const entry = (h: number) => ({ hand: h, k: "pause", paused: true }) as const;
+    const log = [...Array(LOG_LIMIT)].map((_, i) => entry(i < 5 ? 1 : 2));
+    const { hands, trimmed } = handHistory({ log }, name);
+    expect(trimmed).toBe(true);
+    expect(hands.map((h) => h.hand)).toEqual([2]);
   });
 
   it("shows the pot less what has been paid out of it", () => {

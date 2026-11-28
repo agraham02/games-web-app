@@ -21,6 +21,7 @@ import type {
   RoomView,
   ServerErrorCode,
   SettlementView,
+  TallyView,
   TurnClockView,
 } from "@/session/protocol";
 import { CHAT_HISTORY, type ChatMessage } from "@/session/chat";
@@ -55,6 +56,8 @@ export interface Farewell {
   by?: string;
   /** `room-closed`: who owes whom, if the last game was played for money. */
   settlement?: SettlementView | null;
+  /** `room-closed`: Poker Chips' chip summary of the last game. */
+  tally?: TallyView | null;
   /** `room-closed`: this player pressed it. */
   byYou?: boolean;
   /** Who this player was in the room — `SettleUp` says "you" by it. */
@@ -183,6 +186,8 @@ export interface RoomApi {
   setTurnTimer: (change: { on?: boolean; seconds?: number }) => void;
   /** Leader only, between games. */
   setProfanityFilter: (on: boolean) => void;
+  /** This device as the table screen, between games: not dealt in. */
+  setScreen: (on: boolean) => void;
   send: (message: ClientMessage) => void;
 }
 
@@ -352,6 +357,7 @@ export function useRoom(): RoomApi {
               code: codeRef.current,
               by: message.by,
               settlement: message.settlement ?? null,
+              tally: message.tally ?? null,
               byYou: message.reason === "room-closed" && closingRef.current,
               you: youRef.current ?? undefined,
             });
@@ -532,6 +538,7 @@ export function useRoom(): RoomApi {
       resumeSeat: () => send({ t: "resume" }),
       setTurnTimer: (change) => send({ t: "setTurnTimer", ...change }),
       setProfanityFilter: (on) => send({ t: "setProfanityFilter", on }),
+      setScreen: (on) => send({ t: "setScreen", on }),
     }),
     [
       phase,

@@ -40,6 +40,7 @@ import { ChatButton } from "./chat/ChatButton";
 import { ChatSheet } from "./chat/ChatSheet";
 import { chatToast, dismissChatToasts } from "./chat/chatToast";
 import { RoomStatusScreen } from "./RoomStatusScreen";
+import { ChipsTally } from "./ChipsTally";
 import { SettleUp } from "./SettleUp";
 import { tableFor } from "./tables";
 import { useRoom, type RoomApi } from "./useRoom";
@@ -183,15 +184,17 @@ export function RoomScreen({ code }: { code?: string }) {
   // be. `replace`, so Back does not return to it either.
   //
   // Closing the room yourself is a leave you asked for, too — unless it
-  // leaves money to square up, which everybody (the leader included) is
-  // shown before going anywhere.
+  // leaves results to read (money to square up, or a night of chips), which
+  // everybody (the leader included) is shown before going anywhere.
   const farewell = api.farewell;
-  const closedWithMoney =
-    api.phase === "idle" && farewell?.reason === "room-closed" && Boolean(farewell.settlement);
+  const closedWithResults =
+    api.phase === "idle" &&
+    farewell?.reason === "room-closed" &&
+    Boolean(farewell.settlement || farewell.tally);
   const leaving =
     api.phase === "idle" &&
     (farewell?.reason === "left" ||
-      (farewell?.reason === "room-closed" && farewell.byYou === true && !closedWithMoney));
+      (farewell?.reason === "room-closed" && farewell.byYou === true && !closedWithResults));
   useEffect(() => {
     if (leaving) router.replace("/");
   }, [leaving, router]);
@@ -276,7 +279,7 @@ export function RoomScreen({ code }: { code?: string }) {
             : api.phase === "idle"
               ? leaving
                 ? "leaving"
-                : closedWithMoney
+                : closedWithResults
                   ? "closed"
                   : "entry"
               : tableShowing
@@ -415,11 +418,12 @@ export function RoomScreen({ code }: { code?: string }) {
               title="Room closed"
               line={farewell?.byYou ? "You closed the room." : `${farewell?.by ?? "The leader"} closed the room.`}
               action={
-                <SettleUp
-                  settlement={farewell!.settlement!}
-                  you={farewell?.you ?? ""}
-                  className="w-full max-w-xs text-left"
-                />
+                <div className="flex w-full max-w-sm flex-col gap-5 text-left">
+                  {farewell!.tally ? <ChipsTally tally={farewell!.tally} you={farewell?.you ?? ""} /> : null}
+                  {farewell!.settlement ? (
+                    <SettleUp settlement={farewell!.settlement} you={farewell?.you ?? ""} />
+                  ) : null}
+                </div>
               }
             />
           ) : screen === "entry" ? (

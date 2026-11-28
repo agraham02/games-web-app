@@ -120,6 +120,12 @@ export interface Member {
   connected: boolean;
   /** Ordering for seat assignment and for who inherits leadership. */
   joinedAt: number;
+  /**
+   * This device is a screen for the table (a TV, a tablet propped up): it
+   * watches and is never dealt in. Only means something in a humans-only
+   * game (`isTableScreen`).
+   */
+  screen?: boolean;
 }
 
 export interface PendingRequest {
@@ -258,6 +264,8 @@ export type RoomCommand =
   | { t: "setTurnTimer"; on?: boolean; seconds?: number }
   /** Leader only, between games: rude words masked in chat and refused in Mind Meld. */
   | { t: "setProfanityFilter"; on: boolean }
+  /** Your own device, between games: a table screen that is not dealt in. */
+  | { t: "setScreen"; on: boolean }
   /**
    * Server only, never from the wire: the actor let the turn timer run out
    * twice in a row (`RoomRuntime` counts). A bot takes their seat.
@@ -327,9 +335,34 @@ export function lobbySeats(room: Room): number {
   if (room.gameId && gameEntry(room.gameId).humansOnly) {
     // Capped at the most the game seats, never raised to its least: one
     // person alone in the room is one row, not themselves and a bot.
-    return Math.min(gameEntry(room.gameId).maxSeats, Object.keys(room.members).length);
+    const players = Object.keys(room.members).filter((s) => !isTableScreen(room, s));
+    return Math.min(gameEntry(room.gameId).maxSeats, players.length);
   }
   return room.seats;
+}
+
+/**
+ * Whether this member is a screen for the table rather than a player: they
+ * asked to be, and the chosen game has one (a humans-only game, where
+ * everyone else here sits down).
+ */
+export function isTableScreen(room: Room, session: SessionId): boolean {
+  if (!room.gameId || !gameEntry(room.gameId).humansOnly) return false;
+  return room.members[session]?.screen === true;
+}
+
+/** People here who would play: connected, and not a table screen. */
+export function connectedPlayers(room: Room): number {
+  return Object.values(room.members).filter((m) => m.connected && !isTableScreen(room, m.session)).length;
+}
+
+/**
+ * Whether the room holds this member's place while they are disconnected: a
+ * seat to come back to, or a table screen while its game is on (a TV whose
+ * network blinks must come back as the screen, not leave the room).
+ */
+export function isKept(room: Room, session: SessionId): boolean {
+  return holdsSeat(room, session) || (room.game !== null && isTableScreen(room, session));
 }
 
 export function orderedMembers(room: Room): Member[] {
@@ -359,14 +392,16 @@ export function seatingPlan(room: Room): (SessionId | null)[] {
   const seats = Math.max(0, lobbySeats(room));
   const seen = new Set<SessionId>();
   const kept = (room.seatPlan ?? []).map((s) => {
-    if (s === null || !room.members[s] || seen.has(s)) return null;
+    if (s === null || !room.members[s] || seen.has(s) || isTableScreen(room, s)) return null;
     seen.add(s);
     return s;
   });
   const table: (SessionId | null)[] = kept.slice(0, seats);
   while (table.length < seats) table.push(null);
   const waiting = kept.slice(seats).filter((s): s is SessionId => s !== null);
-  for (const m of orderedMembers(room)) if (!seen.has(m.session)) waiting.push(m.session);
+  for (const m of orderedMembers(room)) {
+    if (!seen.has(m.session) && !isTableScreen(room, m.session)) waiting.push(m.session);
+  }
   // Nobody watches while a bot holds a seat they could have.
   for (let i = 0; i < table.length && waiting.length > 0; i++) {
     if (table[i] === null) table[i] = waiting.shift()!;
@@ -511,7 +546,9 @@ function nameOf(room: Room, session: SessionId): string {
  */
 function reassignLeader(room: Room): Room {
   const leader = room.members[room.leader];
-  if (leader && (leader.connected || !holdsSeat(room, room.leader))) return room;
+  // A table screen gives the lead up at once: nothing at a table should wait
+  // for a TV to come back.
+  if (leader && (leader.connected || !isKept(room, room.leader))) return room;
   const candidates = orderedMembers(room).filter((m) => m.session !== room.leader);
   const next = candidates.find((m) => m.connected) ?? candidates[0];
   if (!next) return room;
@@ -545,6 +582,13 @@ function clearIdle(room: Room, session: SessionId): Room {
 /**
  * Ends a running game once no seat has a live human in it.
  *
+ * A humans-only game (Poker Chips) is the exception: there is no bot table to
+ * play on without anybody, and it is the only record of everyone's chips. A
+ * lost WiFi network, or two phones locking at a heads-up table, must not wipe
+ * a night's stacks, so it waits however many are away and ends only once no
+ * seat belongs to anybody. How long an empty room is kept for it is the
+ * registry's (`ABSENT_TABLE_TTL_MS`).
+ *
  * Checked after every command that can change who is where, rather than on
  * a timer, because "everybody left" can be reached from a disconnect, a
  * back-out, a kick or a leave, and a bot table playing on to a winner in an
@@ -552,7 +596,11 @@ function clearIdle(room: Room, session: SessionId): Room {
  */
 function endIfAllBots(room: Room, effects: RoomEffect[], why = "Everyone left — game ended"): Room {
   if (!room.game) return room;
-  for (let i = 0; i < room.game.seats; i++) if (isSeatLive(room, i)) return room;
+  if (gameEntry(room.game.gameId).humansOnly) {
+    if (room.game.seatOwner.some((owner) => owner !== null)) return room;
+  } else {
+    for (let i = 0; i < room.game.seats; i++) if (isSeatLive(room, i)) return room;
+  }
   effects.push({ t: "stopSession", reason: "all-bots" });
   effects.push({ t: "notice", text: why });
   return { ...room, game: null };
@@ -892,7 +940,7 @@ export function applyCommand(room: Room, command: RoomCommand, ctx: RoomContext)
       // See MIN_ROOM_PLAYERS. Deliberately checked here rather than only in
       // the lobby: the button is disabled there, but a disabled button is a
       // courtesy and this is the rule.
-      if (connectedCount(room) < MIN_ROOM_PLAYERS) return fail("needs-two-players");
+      if (connectedPlayers(room) < MIN_ROOM_PLAYERS) return fail("needs-two-players");
 
       // A humans-only game seats exactly the people here, in the leader's
       // order, and never a bot (`GameEntry.humansOnly`): the seat count is
@@ -905,8 +953,12 @@ export function applyCommand(room: Room, command: RoomCommand, ctx: RoomContext)
       const seats = humans
         ? clampSeats(room.gameId, room.settings, humans.length)
         : clampSeats(room.gameId, room.settings, room.seats || entry.defaultSeats);
+      // Table screens go to the table too, to watch it.
+      const screens = orderedMembers(room)
+        .filter((m) => m.connected && isTableScreen(room, m.session))
+        .map((m) => m.session);
       const { seatOwner, present } = humans
-        ? { seatOwner: humans.slice(0, seats), present: humans }
+        ? { seatOwner: humans.slice(0, seats), present: [...humans, ...screens] }
         : seatMembers(room, seats);
 
       return {
@@ -1030,6 +1082,19 @@ export function applyCommand(room: Room, command: RoomCommand, ctx: RoomContext)
       // were built with it.
       if (room.game) return fail("game-already-running");
       return { ok: true, room: { ...room, profanityFilter: command.on === true }, effects };
+    }
+
+    case "setScreen": {
+      const memberErr = requireMember();
+      if (memberErr) return fail(memberErr);
+      // Seats are dealt at the start; a change now would move nothing.
+      if (room.game) return fail("game-already-running");
+      const on = command.on === true;
+      return {
+        ok: true,
+        room: { ...room, members: { ...room.members, [actor]: { ...room.members[actor]!, screen: on } } },
+        effects,
+      };
     }
 
     case "markIdle": {

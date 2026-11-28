@@ -239,14 +239,16 @@ describe("an opponent's pod", () => {
 });
 
 describe("the end-of-hand summary", () => {
-  /** Plays bot hands until one ends the requested way. */
+  /** Plays bot hands until one ends the requested way with money changing
+   * hands (a chopped pot leaves everybody where they started). */
   function handThatEnded(showdown: boolean): PokerState {
     const poker = createPoker();
     const rng = createRng(showdown ? 5 : 8);
     let state = poker.startRound!(poker.setup({ seats: 4, rng }), rng).state;
     for (let i = 0; i < 5000; i++) {
       if (state.result) {
-        if (state.result.showdown === showdown) return state;
+        const moved = Object.values(state.result.net).some((n) => n < 0);
+        if (state.result.showdown === showdown && moved) return state;
         state = poker.startRound!(state, rng).state;
         continue;
       }

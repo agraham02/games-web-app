@@ -96,21 +96,44 @@ function keysFor(plan: (string | null)[], previous: RowKey[]): RowKey[] {
 const planOf = (keys: RowKey[]) => keys.map((k) => (isBotKey(k) ? null : k));
 
 export function Roster(props: RosterProps) {
-  return props.plan ? <SeatingPlan {...props} plan={props.plan} /> : <MemberList {...props} />;
+  if (!props.plan) return <MemberList {...props} />;
+  // Table screens have no place in the seating plan: listed below it.
+  const screens = props.members.filter((m) => m.screen);
+  return (
+    <div className="flex w-full flex-col">
+      <SeatingPlan {...props} plan={props.plan} />
+      {screens.length > 0 ? (
+        <MemberList {...props} members={screens} label="Table screens" />
+      ) : null}
+    </div>
+  );
 }
 
-/** During a game: the people, with the seats they hold. */
-function MemberList({ members, you, youAreLeader, onPromote, onKick, onPhoto }: RosterProps) {
+/** During a game: the people, with the seats they hold. Between games, the
+ * table screens under the seating plan. */
+function MemberList({
+  members,
+  you,
+  youAreLeader,
+  onPromote,
+  onKick,
+  onPhoto,
+  label = "Room members",
+}: RosterProps & { label?: string }) {
   return (
-    <ul aria-label="Room members" className="flex w-full flex-col divide-y divide-bone-50/8">
+    <ul aria-label={label} className="flex w-full flex-col divide-y divide-bone-50/8">
       {members.map((m) => (
         <li key={m.session} className={ROW}>
           <MemberCells
             member={m}
             you={you}
-            label={m.seat !== null ? `Seat ${m.seat + 1}` : null}
+            label={m.seat !== null ? `Seat ${m.seat + 1}` : m.screen ? "TV" : null}
             status={
-              !m.connected
+              m.screen
+                ? m.connected
+                  ? "Table screen"
+                  : "Screen away"
+                : !m.connected
                 ? m.seat !== null
                   ? "Away — seat held"
                   : "Away"

@@ -44,6 +44,13 @@ import type { StoredPhoto } from "./photo";
  */
 export const EMPTY_ROOM_TTL_MS = 60_000;
 
+/**
+ * How long an empty room is kept while a humans-only game is on in it: the
+ * game is the table's chips, and everybody's phone being away (a dinner
+ * break, a dead router) is not the end of it. See `endIfAllBots`.
+ */
+export const ABSENT_TABLE_TTL_MS = 60 * 60_000;
+
 /** Enough attempts that exhausting them means something is genuinely wrong. */
 const CODE_ATTEMPTS = 50;
 
@@ -333,6 +340,7 @@ export class RoomRegistry {
    */
   private scheduleReap(code: RoomCode): void {
     if (this.reapers.has(code)) return;
+    const ttl = this.rooms.get(code)?.waitsForPeople ? ABSENT_TABLE_TTL_MS : EMPTY_ROOM_TTL_MS;
     log.info("room empty, scheduling reap", { room: code });
     const handle = this.clock.setTimeout(() => {
       this.reapers.delete(code);
@@ -343,7 +351,7 @@ export class RoomRegistry {
       // that they are allowed to.
       if (this.connectedIn(runtime) > 0) return;
       this.destroy(code);
-    }, EMPTY_ROOM_TTL_MS);
+    }, ttl);
     this.reapers.set(code, handle);
   }
 
@@ -355,14 +363,16 @@ export class RoomRegistry {
   }
 
   /**
-   * Is anybody connected to any room right now?
+   * Is anybody connected to any room right now — or is there a table waiting
+   * for its people to come back?
    *
-   * The question `KeepAwake` asks: a service should stay awake exactly
-   * while a person is in it, and not a moment longer.
+   * The question `KeepAwake` asks: a service should stay awake while a person
+   * is in it, and while a game it has promised to keep is waiting (which the
+   * reaper bounds at `ABSENT_TABLE_TTL_MS`), and not a moment longer.
    */
-  hasConnections(): boolean {
+  keepsServerAwake(): boolean {
     for (const runtime of this.rooms.values()) {
-      if (this.connectedIn(runtime) > 0) return true;
+      if (this.connectedIn(runtime) > 0 || runtime.waitsForPeople) return true;
     }
     return false;
   }
