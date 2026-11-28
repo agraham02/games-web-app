@@ -72,6 +72,9 @@ export const FORCED_MOVE_MS = 30_000;
  */
 export const TURN_GRACE_MS = 900;
 
+/** How many positions back an undoable game can be taken (`undo`). */
+export const UNDO_LIMIT = 100;
+
 /**
  * Whose move the turn timer is counting, and when the clock everybody is
  * shown runs out — in the session clock's time. The session acts
@@ -262,6 +265,13 @@ export class GameSession<S, A> {
   /** A bot turn that `settled()` has decided on but not yet revealed. */
   private pending: S | null = null;
   private disposed = false;
+  /**
+   * Every position an undoable game has moved on from, newest last, capped
+   * at `UNDO_LIMIT`. Snapshots rather than a replayed action log: states
+   * are immutable, so keeping one costs a pointer, and a snapshot cannot
+   * drift from what a replay would have rebuilt.
+   */
+  private history: Array<{ state: S; last: MoveRecord<A> | null }> = [];
 
   constructor(opts: GameSessionOptions<S, A>) {
     this.opts = opts;
@@ -365,9 +375,65 @@ export class GameSession<S, A> {
     this.clearHold();
     this.clearDeadline();
     const { state: next, events } = this.definition.startRound(this.state, this.rng);
+    // The very first deal has nothing before it worth going back to.
+    if (this.seq > 0) this.remember();
     this.state = next;
     this.last = null;
     this.emit(events, extractRound(next));
+  }
+
+  /** Keeps the position about to be moved on from, for `undo`. */
+  private remember(): void {
+    if (!this.definition.undoable) return;
+    this.history.push({ state: this.state, last: this.last });
+    if (this.history.length > UNDO_LIMIT) this.history.shift();
+  }
+
+  /** Whether `undo` has anything to take back. */
+  get canUndo(): boolean {
+    return this.history.length > 0;
+  }
+
+  /**
+   * Takes back the last move — a seat's, the leader's, or a deal — and
+   * goes back to exactly the position before it. Only for a game that
+   * declares itself `undoable`; who may ask is the driver's to decide.
+   *
+   * Emitted as an ordinary frame with no events: there is nothing to
+   * animate, only a position to show. The caller settles it, as it would a
+   * move that animated nothing.
+   */
+  undo(): boolean {
+    if (this.disposed) return false;
+    const prev = this.history.pop();
+    if (!prev) return false;
+    this.clearDeadline();
+    this.clearHold();
+    this.pending = null;
+    this.state = prev.state;
+    this.last = prev.last;
+    this.emit([], null);
+    return true;
+  }
+
+  /**
+   * A move for the table rather than a seat (`GameDefinition.admin`) — the
+   * leader's. Gated only by the game's own `admin.validate`; whether the
+   * sender may make one at all is the driver's call.
+   */
+  submitAdmin(action: unknown): SubmitResult {
+    const admin = this.definition.admin;
+    if (!admin) return { ok: false, reason: "illegal-action" };
+    if (this.definition.isOver(this.state)) return { ok: false, reason: "game-over" };
+    if (admin.validate(this.state, action) !== null) return { ok: false, reason: "illegal-action" };
+    this.clearDeadline();
+    this.clearHold();
+    this.remember();
+    const { state: next, events } = admin.reduce(this.state, action);
+    this.state = next;
+    this.last = null;
+    this.emit(events, null);
+    return { ok: true, animated: events.length > 0 };
   }
 
   /**
@@ -503,6 +569,7 @@ export class GameSession<S, A> {
    * partner; the bot's own `defer` is the honest answer.
    */
   private playFor(seat: SeatId, action: A, lead: GameEvent[], timedOut?: SeatId): void {
+    this.remember();
     const { state: next, events } = this.definition.reduce(this.state, action);
     this.state = next;
     this.last = { seat, action, by: timedOut === undefined ? "bot" : "timeout" };
@@ -595,6 +662,7 @@ export class GameSession<S, A> {
     // wants it.
     this.clearDeadline();
     this.clearHold();
+    this.remember();
 
     const { state: next, events } = this.definition.reduce(this.state, resolved);
     this.state = next;

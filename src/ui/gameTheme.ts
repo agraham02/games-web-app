@@ -32,6 +32,7 @@ export const GAME_THEMES: Record<GameId, GameTheme> = {
   rummy: { surface: "felt", deep: "#071310", mid: "#0f2a22", lit: "#1b4634", accent: "#d4af6a" },
   bs: { surface: "felt", deep: "#071310", mid: "#0f2a22", lit: "#1b4634", accent: "#d4af6a" },
   poker: { surface: "felt", deep: "#060b18", mid: "#0e1b36", lit: "#1b3260", accent: "#e6cf9a" },
+  pokerchips: { surface: "felt", deep: "#16060c", mid: "#2e0d1a", lit: "#58182f", accent: "#ecc77e" },
   dominoes: { surface: "wood", deep: "#170d07", mid: "#2f1d11", lit: "#4a2f1c", accent: "#d9a370" },
   chromaly: { surface: "felt", deep: "#1f0905", mid: "#3d140b", lit: "#7a2c14", accent: "#e8b92f" },
   lrc: { surface: "felt", deep: "#1e1504", mid: "#3f2d0a", lit: "#6e4f12", accent: "#efdfae" },

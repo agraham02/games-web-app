@@ -28,6 +28,7 @@ import type { SeatId } from "@/engine/types";
 import { CHIPS_PER_PLAYER } from "@/games/lrc/rules";
 import type { LrcState } from "@/games/lrc/types";
 import type { PokerState } from "@/games/poker/types";
+import type { ChipsState } from "@/games/pokerchips/types";
 
 export interface Payment {
   from: SeatId;
@@ -83,6 +84,30 @@ export function pokerNets(state: PokerState, buyInCents: number, startingStack: 
         : (state.totalCommitted[seat] ?? 0);
     }
     chips.push({ seat, value: ((held - startingStack) * buyInCents) / startingStack });
+  }
+  return Object.fromEntries(roundToTotal(chips, 0));
+}
+
+/**
+ * Poker Chips: each seat's chips against every chip it BOUGHT — the
+ * starting stack and each rebuy, all at the room's buy-in price for a
+ * starting stack's worth.
+ *
+ * A hand not yet paid out in full is called off: everyone takes back what
+ * they put in, and any pot already awarded from it goes back too. The
+ * leader had not finished saying who won, so nobody has yet.
+ */
+export function pokerChipsNets(state: ChipsState, buyInCents: number): Record<SeatId, number> {
+  const chips: Array<{ seat: SeatId; value: number }> = [];
+  const open = state.phase !== "handOver";
+  for (let seat = 0; seat < state.seats; seat++) {
+    let held = state.stacks[seat] ?? 0;
+    if (open) {
+      held += state.totalCommitted[seat] ?? 0;
+      for (const paid of state.awarded) held -= paid?.[seat] ?? 0;
+    }
+    const bought = state.boughtIn[seat] ?? state.startingStack;
+    chips.push({ seat, value: ((held - bought) * buyInCents) / state.startingStack });
   }
   return Object.fromEntries(roundToTotal(chips, 0));
 }
@@ -236,7 +261,7 @@ export function fewestPayments(nets: Readonly<Record<SeatId, number>>): Payment[
  * not played for money (the stake is off, or the game has none).
  */
 export function stakeOf(gameId: string, settings: Readonly<Record<string, unknown>>): { cents: number; label: string } | null {
-  if (gameId === "poker") {
+  if (gameId === "poker" || gameId === "pokerchips") {
     const cents = Number(settings.buyIn) || 0;
     return cents > 0 ? { cents, label: `${formatMoney(cents)} buy-in` } : null;
   }
@@ -259,6 +284,7 @@ export function seatNets(
 ): Record<SeatId, number> | null {
   const stake = stakeOf(gameId, settings);
   if (!stake) return null;
+  if (gameId === "pokerchips") return pokerChipsNets(state as ChipsState, stake.cents);
   return gameId === "poker"
     ? pokerNets(state as PokerState, stake.cents, Number(settings.startingStack))
     : lrcNets(state as LrcState, stake.cents);

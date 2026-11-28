@@ -309,6 +309,7 @@ describe("every game, with nobody pressing anything", () => {
     spades: { target: 100 },
     dominoes: {},
     poker: {},
+    pokerchips: {},
     lrc: { target: 1 },
     rummy: { target: 100 },
     bs: { target: 1 },
@@ -319,6 +320,7 @@ describe("every game, with nobody pressing anything", () => {
     spades: 4,
     dominoes: 4,
     poker: 3,
+    pokerchips: 3,
     lrc: 3,
     rummy: 3,
     bs: 3,
@@ -327,6 +329,10 @@ describe("every game, with nobody pressing anything", () => {
   };
 
   for (const gameId of GAME_IDS) {
+    // A humans-only game cannot play itself: a showdown waits for the
+    // leader, and nothing here is one. Its own suite drives the leader's
+    // moves (src/games/pokerchips/rules.test.ts).
+    if (GAMES[gameId].humansOnly) continue;
     it(`${gameId}: every decision has a move the timer can make`, () => {
       const entry = GAMES[gameId];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

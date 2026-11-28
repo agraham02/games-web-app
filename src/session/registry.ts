@@ -22,11 +22,21 @@ import { createDominoes } from "@/games/dominoes/rules";
 import { createLrc } from "@/games/lrc/rules";
 import { createMindMeld } from "@/games/mindmeld/rules";
 import { createPoker } from "@/games/poker/rules";
+import { createPokerChips } from "@/games/pokerchips/rules";
 import { createRummy } from "@/games/rummy/rules";
 import { createSpades } from "@/games/spades/rules";
 import { GAME_SETUPS, parseSettings, type GameSetupSpec } from "./gameSetup";
 
-export type GameId = "spades" | "dominoes" | "poker" | "lrc" | "rummy" | "bs" | "chromaly" | "mindmeld";
+export type GameId =
+  | "spades"
+  | "dominoes"
+  | "poker"
+  | "pokerchips"
+  | "lrc"
+  | "rummy"
+  | "bs"
+  | "chromaly"
+  | "mindmeld";
 
 // Also the order the home screen lists them in.
 export const GAME_IDS: readonly GameId[] = [
@@ -38,6 +48,7 @@ export const GAME_IDS: readonly GameId[] = [
   "bs",
   "chromaly",
   "mindmeld",
+  "pokerchips",
 ];
 
 /** Loose bag off the wire, before `parse` has had a look at it. */
@@ -70,6 +81,14 @@ export interface GameEntry {
    * property of state instead.
    */
   online: boolean;
+  /**
+   * Every seat is a person in the room, and nothing ever plays one for them:
+   * no solo game, no bot seats, no turn timer, no auto-continue, and a
+   * dropped player's seat WAITS rather than passing to a bot. Poker Chips —
+   * real cards at a real table, where the player whose phone died is still
+   * sitting right there (the user, 2026-11-27).
+   */
+  humansOnly?: boolean;
   /** Whether the lobby should offer team assignment for this game. */
   teams: (settings: RawSettings) => boolean;
   /**
@@ -148,6 +167,26 @@ export const GAMES: Record<GameId, GameEntry> = {
     teams: () => false,
     parse: (raw) => parseSettings(GAME_SETUPS.poker, raw),
     create: (s) => createPoker(s.startingStack as number, s.bigBlind as number),
+  },
+
+  pokerchips: {
+    id: "pokerchips",
+    name: "Poker Chips",
+    minSeats: 2,
+    maxSeats: 10,
+    defaultSeats: 6,
+    setup: GAME_SETUPS.pokerchips,
+    online: true,
+    humansOnly: true,
+    teams: () => false,
+    parse: (raw) => parseSettings(GAME_SETUPS.pokerchips, raw),
+    create: (s) =>
+      createPokerChips({
+        startingStack: s.startingStack as number,
+        bigBlind: s.bigBlind as number,
+        ante: s.ante as number,
+        rebuys: s.rebuys as boolean,
+      }),
   },
 
   lrc: {

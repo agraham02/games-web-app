@@ -57,6 +57,8 @@ function publicReason(game: GameId, state: unknown, seat: SeatId, action: { t: s
       return `Rummy forced a ${action.t}`;
     case "poker":
       return "poker has no forced move";
+    case "pokerchips":
+      return "Poker Chips has no forced move: nothing is ever played for a person";
     case "mindmeld":
       // A word is anything, so no word is ever the only move.
       return "Mind Meld has no forced move";
@@ -71,6 +73,10 @@ describe("which moves are forced", () => {
   // Bots play whole stretches of each game; every seat is checked at every
   // position, which is far more positions than any one scripted test.
   for (const game of GAME_IDS) {
+    // A humans-only game cannot play itself: a showdown waits for the
+    // leader, and nothing here is one. Its own suite drives the leader's
+    // moves (src/games/pokerchips/rules.test.ts).
+    if (GAMES[game].humansOnly) continue;
     it(`${game}: only the only move, and only when the table can already see why`, () => {
       const entry = GAMES[game];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

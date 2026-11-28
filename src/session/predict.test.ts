@@ -133,6 +133,8 @@ const FLOORS: Record<GameId, Record<string, { state?: number; gesture?: number }
   // Chips move at the end of a street, so a bet is a state, not a gesture;
   // a call or check that closes the street deals cards nobody has seen.
   poker: { fold: { state: 0.85 }, bet: { state: 0.9 }, raise: { state: 0.8 } },
+  // Nothing hidden and nothing random: every move is the whole position.
+  pokerchips: { fold: { state: 1 }, check: { state: 1 }, call: { state: 1 } },
   // The roll is the server's (`unpredictable`): its tumble starts on the press.
   lrc: {},
   // A submit is `unpredictable`: what it does depends on a word nobody else has
@@ -143,6 +145,10 @@ const FLOORS: Record<GameId, Record<string, { state?: number; gesture?: number }
 
 describe("a prediction never lies", () => {
   for (const gameId of GAME_IDS) {
+    // A humans-only game cannot play itself: a showdown waits for the
+    // leader, and nothing here is one. Its own suite drives the leader's
+    // moves (src/games/pokerchips/rules.test.ts).
+    if (GAMES[gameId].humansOnly) continue;
     it(`${gameId}: agrees with the server on every move it predicts`, () => {
       const total: Tally = { moves: 0, byType: {} };
       for (const seed of [11, 4242, 90210]) {

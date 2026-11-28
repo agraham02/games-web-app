@@ -115,7 +115,14 @@ export function GameOptions({ game, mode, value, onChange, locked = false, class
       >
         {rulesets.map(field)}
 
-        {bounds.min === bounds.max ? (
+        {GAMES[game].humansOnly ? (
+          // Nobody picks a number: everyone in the room is dealt in.
+          <SetupField
+            label="Players"
+            value={`Everyone here, ${bounds.min}–${bounds.max}`}
+            hint="Every seat is a person. Nobody is played by a bot."
+          />
+        ) : bounds.min === bounds.max ? (
           <SetupField label="Players" value={bounds.min} hint={seatsHint} />
         ) : (
           <div>

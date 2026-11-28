@@ -29,8 +29,12 @@ export function SettleUp({
 }) {
   const mine = settlement.results.find((r) => r.session === you);
   const name = (session: SessionId, fallback: string) => (session === you ? "you" : fallback);
+  // Poker Chips is a cash game: it is always "ended early", by the leader,
+  // so it says what cashing out means rather than that anything stopped.
   const early = !settlement.finished
-    ? settlement.gameId === "poker"
+    ? settlement.gameId === "pokerchips"
+      ? "Cashed out: everyone's chips against what they bought in for. A hand still being played was called off."
+      : settlement.gameId === "poker"
       ? "The game was ended early: everyone keeps what they had, and a hand still being played was called off."
       : "The game was ended early: only the rounds played to the end count."
     : null;

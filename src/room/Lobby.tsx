@@ -617,6 +617,7 @@ function RoomPanel({ api }: { api: RoomApi }) {
                     onChange={(privacy) => api.setPrivacy(privacy)}
                 />
             </div>
+            {room.gameId && GAMES[room.gameId].humansOnly ? null : (
             <TurnTimerField
                 timer={room.turnTimer}
                 // Like the game's options: dimmed with its real values for anybody
@@ -624,6 +625,7 @@ function RoomPanel({ api }: { api: RoomApi }) {
                 locked={!leader || room.gameRunning}
                 onChange={api.setTurnTimer}
             />
+            )}
             <div className="flex flex-col gap-2 border-t border-bone-50/8 pt-4">
                 <span className="text-xs font-bold text-bone-200">
                     Another device
@@ -715,6 +717,17 @@ function TurnTimerField({
  * taking that answer is one tap instead of three.
  */
 function WaitingForPeople({ gameId }: { gameId: GameId | null }) {
+    // A humans-only game has no solo version to offer meanwhile.
+    if (gameId && GAMES[gameId].humansOnly) {
+        return (
+            <div className="flex flex-col items-center gap-2 rounded-lg bg-black/25 px-4 py-3 text-center">
+                <p className="text-xs leading-relaxed text-bone-400">
+                    {GAMES[gameId].name} needs {MIN_ROOM_PLAYERS} people at the
+                    table. Send the link above to everyone playing.
+                </p>
+            </div>
+        );
+    }
     return (
         <div className="flex flex-col items-center gap-2 rounded-lg bg-black/25 px-4 py-3 text-center">
             <p className="text-xs leading-relaxed text-bone-400">

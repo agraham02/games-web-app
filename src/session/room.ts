@@ -318,6 +318,18 @@ export function createRoom(opts: {
    Reads
    ============================================================ */
 
+/**
+ * How many seats the lobby lays out. A humans-only game has no number to
+ * pick: everybody in the room sits down, so it is the room's size — and the
+ * roster never shows a bot row for a seat nobody is in.
+ */
+export function lobbySeats(room: Room): number {
+  if (room.gameId && gameEntry(room.gameId).humansOnly) {
+    return clampSeats(room.gameId, room.settings, Object.keys(room.members).length);
+  }
+  return room.seats;
+}
+
 export function orderedMembers(room: Room): Member[] {
   return Object.values(room.members).sort((a, b) => a.joinedAt - b.joinedAt);
 }
@@ -342,7 +354,7 @@ export function orderedMembers(room: Room): Member[] {
  * the longest-standing member, whatever the seats.
  */
 export function seatingPlan(room: Room): (SessionId | null)[] {
-  const seats = Math.max(0, room.seats);
+  const seats = Math.max(0, lobbySeats(room));
   const seen = new Set<SessionId>();
   const kept = (room.seatPlan ?? []).map((s) => {
     if (s === null || !room.members[s] || seen.has(s)) return null;
@@ -374,7 +386,7 @@ export function seatingOrder(room: Room): Member[] {
  */
 export function teamOfSeat(room: Room, index: number): number | null {
   if (!room.gameId || !gameEntry(room.gameId).teams(room.settings)) return null;
-  return index >= 0 && index < room.seats ? teamIndexOf(room.gameId, index) : null;
+  return index >= 0 && index < lobbySeats(room) ? teamIndexOf(room.gameId, index) : null;
 }
 
 export function connectedCount(room: Room): number {
@@ -880,8 +892,20 @@ export function applyCommand(room: Room, command: RoomCommand, ctx: RoomContext)
       // courtesy and this is the rule.
       if (connectedCount(room) < MIN_ROOM_PLAYERS) return fail("needs-two-players");
 
-      const seats = clampSeats(room.gameId, room.settings, room.seats || entry.defaultSeats);
-      const { seatOwner, present } = seatMembers(room, seats);
+      // A humans-only game seats exactly the people here, in the leader's
+      // order, and never a bot (`GameEntry.humansOnly`): the seat count is
+      // whoever came, not a number picked in the lobby.
+      const humans = entry.humansOnly
+        ? seatingOrder(room)
+            .filter((m) => m.connected)
+            .map((m) => m.session)
+        : null;
+      const seats = humans
+        ? clampSeats(room.gameId, room.settings, humans.length)
+        : clampSeats(room.gameId, room.settings, room.seats || entry.defaultSeats);
+      const { seatOwner, present } = humans
+        ? { seatOwner: humans.slice(0, seats), present: humans }
+        : seatMembers(room, seats);
 
       return {
         ok: true,

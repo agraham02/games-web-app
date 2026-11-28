@@ -170,6 +170,7 @@
 [data-game="rummy"],
 [data-game="bs"],
 [data-game="poker"],
+[data-game="pokerchips"],
 [data-game="dominoes"],
 [data-game="chromaly"],
 [data-game="lrc"],
@@ -218,6 +219,22 @@
   --color-brass-500: #c9ae72;
   --color-brass-600: #9c8451;
   --color-brass-700: #655433;
+}
+
+/* Poker Chips — wine, old gold: a card room's baize after dark. */
+[data-game="pokerchips"] {
+  --color-felt-950: #16060c;
+  --color-felt-900: #220913;
+  --color-felt-850: #2e0d1a;
+  --color-felt-800: #3e1222;
+  --color-felt-700: #58182f;
+  --color-felt-600: #74213f;
+  --color-brass-200: #f8e6c2;
+  --color-brass-300: #f2d59c;
+  --color-brass-400: #ecc77e;
+  --color-brass-500: #cba55c;
+  --color-brass-600: #9a7c43;
+  --color-brass-700: #63502c;
 }
 
 /* Dominoes — walnut, copper-brass. The grain is gradients only. */

@@ -30,6 +30,7 @@ import { TRANSITIONS } from "@/motion/presets";
 import { InfoSheet } from "@/ui/disclosure";
 import { Button } from "@/ui/primitives/Button";
 import { NumberStepper } from "@/ui/primitives/NumberStepper";
+import { betPresets } from "@/ui/poker/BetControls";
 import { useMediaQuery } from "@/ui/useMediaQuery";
 import { HeroStatusBadge, TurnIndicator, type ScoreRow } from "@/ui/phases/PhaseScreens";
 import type { RoundNote } from "@/table/GameHost";
@@ -719,15 +720,6 @@ function BetFigure({
       {sub ? <dd className="tnum text-[10px] font-semibold text-bone-400">{sub}</dd> : null}
     </div>
   );
-}
-
-function betPresets(pot: number, range: { min: number; max: number }) {
-  const clamp = (n: number) => Math.max(range.min, Math.min(range.max, Math.round(n)));
-  return [
-    { label: "½ pot", to: clamp(pot * 0.5) },
-    { label: "Pot", to: clamp(pot) },
-    { label: "All in", to: range.max },
-  ];
 }
 
 /* ============================================================

@@ -303,8 +303,14 @@ export function computePots(
       // Every chip has to land somewhere. A layer nobody still in covered
       // (only folded seats put chips this high) belongs with the layer
       // below it, whose eligible seats are what is left to win it.
+      //
+      // And a layer the SAME players can win as the one below is the same
+      // pot. Only a folded player's chips make the break between them —
+      // somebody who put in 10 and folded — and calling that a "side pot"
+      // tells the table there is something to decide twice when there is not.
       const below = layers[layers.length - 1];
-      if (eligible.length === 0 && below) below.amount += amount;
+      const same = below && below.eligible.length === eligible.length && below.eligible.every((s, i) => s === eligible[i]);
+      if (below && (eligible.length === 0 || same)) below.amount += amount;
       else layers.push({ amount, eligible });
     }
     prev = level;

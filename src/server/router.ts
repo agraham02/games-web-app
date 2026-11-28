@@ -243,6 +243,14 @@ export class Router {
         return;
       }
 
+      case "admin":
+      case "undo": {
+        const result =
+          message.t === "admin" ? runtime.submitAdmin(session, message.action) : runtime.undo(session);
+        if (!result.ok) this.fail(peer, "move-refused", moveRefusedText(result.error), message.reqId);
+        return;
+      }
+
       case "nextRound":
         // Answered rather than swallowed. It used to return nothing at
         // all on refusal, so a spectator (or somebody whose round had

@@ -141,9 +141,11 @@ export function HomeScreen({ lab = false }: { lab?: boolean }) {
                 >
                   Play with friends
                 </Button>
-                <Link href={`/play/${id}`} className="text-link">
-                  Play solo
-                </Link>
+                {entry.humansOnly ? null : (
+                  <Link href={`/play/${id}`} className="text-link">
+                    Play solo
+                  </Link>
+                )}
               </div>
             </div>
           </div>

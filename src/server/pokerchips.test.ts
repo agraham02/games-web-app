@@ -1,0 +1,144 @@
+// @vitest-environment node
+
+/**
+ * Poker Chips through the real server, in process: the paths that exist
+ * only for a humans-only game with a leader — who may award a pot, who may
+ * undo, who may act for whom, and that a dropped player's turn WAITS.
+ */
+
+import { beforeEach, describe, expect, it } from "vitest";
+import { TestClock } from "@/session/clock";
+import { PROTOCOL_VERSION, type FrameView, type ServerMessage } from "@/session/protocol";
+import type { ChipsState } from "@/games/pokerchips/types";
+import { RoomRegistry } from "./RoomRegistry";
+import type { Connection } from "./RoomRuntime";
+import { makePeer, Router, type Peer } from "./router";
+
+class FakeConnection implements Connection {
+  readonly sent: ServerMessage[] = [];
+  send(message: ServerMessage): void {
+    this.sent.push(message);
+  }
+  close(): void {}
+  bufferedAmount(): number {
+    return 0;
+  }
+  last<T extends ServerMessage["t"]>(t: T): Extract<ServerMessage, { t: T }> | undefined {
+    return [...this.sent].reverse().find((m) => m.t === t) as Extract<ServerMessage, { t: T }> | undefined;
+  }
+}
+
+describe("Poker Chips in a room", () => {
+  let clock: TestClock;
+  let registry: RoomRegistry;
+  let router: Router;
+
+  beforeEach(() => {
+    clock = new TestClock();
+    registry = new RoomRegistry({ clock, seed: 4242 });
+    router = new Router(registry, () => clock.now());
+  });
+
+  function peerFor(token: string): { peer: Peer; conn: FakeConnection } {
+    const conn = new FakeConnection();
+    const peer = makePeer(conn, clock.now());
+    router.onMessage(peer, JSON.stringify({ t: "hello", token, protocol: PROTOCOL_VERSION }));
+    return { peer, conn };
+  }
+  const send = (peer: Peer, message: unknown) => router.onMessage(peer, JSON.stringify(message));
+
+  /** Ada (leader), Bo and Cy at a three-handed table. */
+  function table() {
+    const ada = peerFor("ada");
+    send(ada.peer, { t: "createRoom", name: "Ada" });
+    const code = ada.conn.last("room")!.room.code;
+    const bo = peerFor("bo");
+    send(bo.peer, { t: "joinRoom", code, name: "Bo" });
+    const cy = peerFor("cy");
+    send(cy.peer, { t: "joinRoom", code, name: "Cy" });
+    // The lobby lays out exactly the people here, with no bot rows.
+    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" });
+    expect(ada.conn.last("room")!.room.seats).toBe(3);
+    send(ada.peer, { t: "startGame" });
+    const people = { ada, bo, cy };
+    const frameOf = (p: { conn: FakeConnection }) => p.conn.last("frame")!.frame as FrameView;
+    const stateOf = (p: { conn: FakeConnection }) => frameOf(p).state as ChipsState;
+    /** The person whose turn it is. */
+    const onTurn = () => {
+      const seat = frameOf(ada).currentSeat;
+      return Object.values(people).find((p) => frameOf(p).seat === seat)!;
+    };
+    return { ...people, frameOf, stateOf, onTurn };
+  }
+
+  it("seats everyone here and nobody else", () => {
+    const t = table();
+    const f = t.frameOf(t.ada);
+    expect(f.seatNames).toHaveLength(3);
+    expect(f.botSeats).toEqual([]);
+    expect(new Set([t.frameOf(t.ada).seat, t.frameOf(t.bo).seat, t.frameOf(t.cy).seat]).size).toBe(3);
+  });
+
+  it("lets only the leader undo, and undo puts the position back", () => {
+    const t = table();
+    const before = t.stateOf(t.ada);
+    const mover = t.onTurn();
+    send(mover.peer, { t: "action", action: { t: "fold" } });
+    expect(t.stateOf(t.ada).log.length).toBeGreaterThan(before.log.length);
+    expect(t.frameOf(t.ada).canUndo).toBe(true);
+
+    send(t.bo.peer, { t: "undo" });
+    expect(t.bo.conn.last("error")?.code).toBe("move-refused");
+    send(t.ada.peer, { t: "undo" });
+    expect(t.stateOf(t.ada)).toEqual(before);
+  });
+
+  it("waits for a player who drops on their turn, and lets the leader act for them", () => {
+    const t = table();
+    let mover = t.onTurn();
+    if (mover === t.ada) {
+      // Make it somebody else's turn first.
+      send(t.ada.peer, { t: "action", action: { t: "call" } });
+      mover = t.onTurn();
+    }
+    const seat = t.frameOf(mover).seat!;
+    // The leader may not act for somebody who is right here.
+    send(t.ada.peer, { t: "admin", action: { t: "actFor", seat, action: { t: "fold" } } });
+    expect(t.ada.conn.last("error")?.code).toBe("move-refused");
+
+    router.onClose(mover.peer);
+    // A long wait, and still nothing has moved: no bot takes the seat.
+    clock.advance(120_000);
+    expect(t.frameOf(t.ada).currentSeat).toBe(seat);
+    expect(t.frameOf(t.ada).botSeats).toContain(seat);
+
+    send(t.ada.peer, { t: "admin", action: { t: "actFor", seat, action: { t: "fold" } } });
+    expect(t.stateOf(t.ada).folded[seat]).toBe(true);
+  });
+
+  it("stops at a showdown until the leader says who won", () => {
+    const t = table();
+    // Everybody in, then checked down.
+    for (let i = 0; i < 3; i++) {
+      const p = t.onTurn();
+      const legal = t.stateOf(p);
+      const toCall = (legal.streetCommitted[t.frameOf(p).seat!] ?? 0) < 10 ? "call" : "check";
+      send(p.peer, { t: "action", action: { t: toCall } });
+    }
+    for (let i = 0; i < 9; i++) send(t.onTurn().peer, { t: "action", action: { t: "check" } });
+    const s = t.stateOf(t.ada);
+    expect(s.phase).toBe("showdown");
+
+    send(t.bo.peer, { t: "admin", action: { t: "awardPot", pot: 0, winners: [0] } });
+    expect(t.bo.conn.last("error")?.code).toBe("move-refused");
+    expect(t.stateOf(t.ada).phase).toBe("showdown");
+
+    send(t.ada.peer, { t: "admin", action: { t: "awardPot", pot: 0, winners: [s.pots[0]!.eligible[0]!] } });
+    expect(t.stateOf(t.ada).phase).toBe("handOver");
+    // And the next hand waits for the leader: no auto-continue.
+    clock.advance(120_000);
+    expect(t.stateOf(t.ada).phase).toBe("handOver");
+    send(t.ada.peer, { t: "nextRound" });
+    expect(t.stateOf(t.ada).hand).toBe(2);
+  });
+});

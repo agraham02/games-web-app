@@ -1529,6 +1529,33 @@ path free.
   Claude Design canvas "Neo-Felt System" is the visual reference; if
   they disagree, the code is the truth.
 
+## A humans-only game, its leader, and undo
+
+Poker Chips (game 9, 2026-11-27) is real cards on a real table with phones as
+the chips, and it needed three seams no earlier game did. Each is optional,
+and a game that does not ask for one is unchanged.
+
+- **`GameEntry.humansOnly`.** No solo route or home "Play solo", no bot seats
+  (the lobby's seat count is the room's size, `lobbySeats`), no turn timer, no
+  auto-continue, and the session is told every seat is live, so a dropped
+  player's turn WAITS. The room still knows who is connected: the frame's
+  `botSeats` is who is away. A bot folding the hand of somebody sitting at the
+  table is the bug this prevents. The suites that play a game to the end with
+  bots skip these games, and say why.
+- **`GameDefinition.admin`.** Moves for the TABLE, not a seat: the `admin`
+  message, gated by `mayContinueRound` (the leader while at the table), then
+  by the game's own `admin.validate`, which has to check shape too. `actsFor`
+  names a seat a move is made on behalf of, and the room refuses it while
+  that seat's person is connected.
+- **`GameDefinition.undoable`.** `GameSession` keeps a stack of the positions
+  it moved on from (`UNDO_LIMIT`): snapshots rather than an action log, since
+  states are immutable and a snapshot cannot drift from a replay. The `undo`
+  message pops one; `FrameView.canUndo` says whether there is one. Only for a
+  game where taking a move back is fair: everything public, nothing random.
+
+Its betting is `games/_shared/holdemBetting.ts`, a cardless engine with the
+real short-all-in rule; digital Poker is meant to move onto it.
+
 ## Adding a game
 
 The contract is five steps; the checklist is longer, because a game is also

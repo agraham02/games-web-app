@@ -616,6 +616,7 @@ describe("the whole frame, every game, every turn", () => {
     spades: 4,
     dominoes: 4,
     poker: 6,
+    pokerchips: 4,
     lrc: 6,
     rummy: 4,
     bs: 4,
@@ -633,6 +634,8 @@ describe("the whole frame, every game, every turn", () => {
     spades: true,
     dominoes: true,
     poker: true,
+    // The cards are real and on the table; the app holds only chips.
+    pokerchips: false,
     lrc: false,
     rummy: true,
     bs: true,
