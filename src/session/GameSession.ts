@@ -399,9 +399,9 @@ export class GameSession<S, A> {
    * goes back to exactly the position before it. Only for a game that
    * declares itself `undoable`; who may ask is the driver's to decide.
    *
-   * Emitted as an ordinary frame with no events: there is nothing to
-   * animate, only a position to show. The caller settles it, as it would a
-   * move that animated nothing.
+   * Emitted as an ordinary frame whose only event says so: there is nothing
+   * to animate, only a position to show and a table to tell. The caller
+   * settles it.
    */
   undo(): boolean {
     if (this.disposed) return false;
@@ -412,7 +412,7 @@ export class GameSession<S, A> {
     this.pending = null;
     this.state = prev.state;
     this.last = prev.last;
-    this.emit([], null);
+    this.emit([{ t: "announce", text: "The last move was undone", tone: "info" }], null);
     return true;
   }
 

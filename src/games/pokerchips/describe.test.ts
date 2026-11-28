@@ -46,6 +46,12 @@ describe("Poker Chips in words", () => {
     expect(undoPreview(s, name)).toBe("Cy called 40");
   });
 
+  it("says Your rather than You's", () => {
+    const entry = { hand: 1, k: "adjust", seat: 0, from: 10, to: 20 } as const;
+    expect(logLine(entry, () => "You")).toBe("Your stack set to 20 (was 10)");
+    expect(logLine(entry, name)).toBe("Ada's stack set to 20 (was 10)");
+  });
+
   it("shows the pot less what has been paid out of it", () => {
     let s = hand();
     s = def.reduce(s, { t: "allIn" }).state;

@@ -16,6 +16,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Settings as SettingsIcon, SlidersHorizontal } from "lucide-react";
 import type { SeatId } from "@/engine/types";
 import {
   amountToCall,
@@ -27,7 +28,14 @@ import { boardHint, logLine, potShowing, stageLabel, undoPreview } from "@/games
 import { dealable, legalActions, potName, validateAdmin } from "@/games/pokerchips/rules";
 import type { ChipsAction, ChipsAdminAction, ChipsState } from "@/games/pokerchips/types";
 import { GAMES } from "@/session/registry";
-import { SettingsSheet, TABLE_SETTINGS, useGameSettings } from "@/table/gameSettings";
+import type { ClientMessage, FrameView } from "@/session/protocol";
+import {
+  SettingsSheet,
+  SOUND_SETTING,
+  VIBRATION_SETTING,
+  useGameSettings,
+  type GameSetting,
+} from "@/table/gameSettings";
 import { useTableSounds } from "@/table/tableSounds";
 import { useYourTurnCue } from "@/table/yourTurn";
 import { announce, GameToaster, InfoSheet } from "@/ui/disclosure";
@@ -38,8 +46,22 @@ import { NumberStepper } from "@/ui/primitives/NumberStepper";
 import { useWakeLock } from "@/ui/useWakeLock";
 import { SettleUp } from "../SettleUp";
 import type { OnlineTableProps } from "../tables";
-import { nameForSeat } from "../useOnlineRuntime";
 import { TableMenu } from "./TableMenu";
+
+/** The shared switches, saying what they do at THIS table: there is no slam
+ * here, only the nudge when it is your turn. */
+const SETTINGS: readonly GameSetting[] = [
+  { ...SOUND_SETTING, description: "A chime when it is your turn." },
+  { ...VIBRATION_SETTING, description: "A buzz when it is your turn, on phones that support it." },
+];
+
+/** A second press inside this long is a double tap, not a second decision. */
+const DOUBLE_TAP_MS = 500;
+/** How long a position that has been answered ignores another answer: time
+ * for the server to reply, and short enough to try again if it never does. */
+const REPLY_WAIT_MS = 3000;
+
+const chips = (n: number) => Math.round(n).toLocaleString();
 
 export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps) {
   const state = frame.state as ChipsState;
@@ -47,9 +69,11 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
   const away = useMemo(() => new Set(frame.botSeats), [frame.botSeats]);
   const runsTable = room.youMayContinue;
   const leaderName = room.members.find((m) => m.isLeader)?.name ?? "the leader";
-  const name = (seat: SeatId) => (seat === me ? "You" : nameForSeat(frame, seat));
+  // Nobody here is a bot: a seat somebody left is empty, and says so.
+  const name = (seat: SeatId) =>
+    seat === me ? "You" : (frame.seatNames[seat] ?? `Seat ${seat + 1} (empty)`);
 
-  const [prefs, setPref] = useGameSettings("pokerchips", TABLE_SETTINGS);
+  const [prefs, setPref] = useGameSettings("pokerchips", SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
 
@@ -59,43 +83,63 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
   useYourTurnCue({ yourTurn, vibration: prefs.vibration !== false });
   useWakeLock(me !== null);
 
-  useAnnouncements(frame, state, me);
+  useAnnouncements(frame, me);
 
-  const send = (action: ChipsAction) => api.send({ t: "action", action });
-  const admin = (action: ChipsAdminAction) => api.send({ t: "admin", action });
-  const undo = () => api.send({ t: "undo" });
+  // One press per position. On a slow connection a second tap would be taken
+  // as the NEXT decision (checking the flop you meant to check once before
+  // it), and a double-tapped Undo takes back two moves.
+  const lastPress = useRef<{ frame: FrameView; at: number } | null>(null);
+  const once = (message: ClientMessage) => {
+    const last = lastPress.current;
+    const now = Date.now();
+    if (last) {
+      const since = now - last.at;
+      if (since < DOUBLE_TAP_MS || (last.frame === frame && since < REPLY_WAIT_MS)) return;
+    }
+    lastPress.current = { frame, at: now };
+    api.send(message);
+  };
+  const send = (action: ChipsAction) => once({ t: "action", action });
+  const admin = (action: ChipsAdminAction) => once({ t: "admin", action });
+  const undo = () => once({ t: "undo" });
 
   return (
     <main data-game="pokerchips" className="flex h-svh flex-col bg-felt-950 text-bone-100">
       <GameToaster top={64} />
 
       <header className="flex items-center gap-2 border-b border-bone-50/8 px-4 py-2.5">
+        <h1 className="sr-only">{GAMES.pokerchips.name}</h1>
+        {/* The street first: it is what the table looks up to check. Two
+            short lines, because the leader's buttons share this row on a
+            narrow phone. */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="eyebrow truncate">
-            {GAMES.pokerchips.name}
-            {state.hand > 0 ? ` · Hand ${state.hand}` : ""}
+          <span className="truncate text-base font-bold text-brass-200">
+            {state.paused ? "Paused" : stageLabel(state)}
           </span>
-          <span className="tnum text-xs text-bone-400">
-            Blinds {state.smallBlind}/{state.bigBlind}
+          <span className="tnum truncate text-xs text-bone-400">
+            {state.hand > 0 ? `Hand ${state.hand} · ` : ""}
+            {state.smallBlind}/{state.bigBlind}
             {state.ante > 0 ? ` · ante ${state.ante}` : ""}
           </span>
         </div>
-        <span className="rounded-full bg-brass-400/15 px-3 py-1 text-xs font-bold text-brass-200 ring-1 ring-brass-400/35">
-          {state.paused ? "Paused" : stageLabel(state)}
-        </span>
         {runsTable && frame.canUndo ? (
-          <Button size="xs" onClick={undo} title={`Undo ${undoPreview(state, name) ?? "the last move"}`}>
+          <Button
+            size="sm"
+            className="tracking-normal normal-case"
+            onClick={undo}
+            title={`Undo ${undoPreview(state, name) ?? "the last move"}`}
+          >
             Undo
           </Button>
         ) : null}
         {runsTable ? (
-          <Button size="xs" onClick={() => setToolsOpen(true)}>
-            Tools
+          <Button size="sm" aria-label="Table tools" title="Table tools" onClick={() => setToolsOpen(true)}>
+            <SlidersHorizontal size={16} aria-hidden />
           </Button>
         ) : null}
         {corner}
-        <Button size="xs" onClick={() => setSettingsOpen(true)} aria-label="Settings">
-          ⋯
+        <Button size="sm" aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+          <SettingsIcon size={16} aria-hidden />
         </Button>
       </header>
 
@@ -126,7 +170,7 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
             name={name}
             runsTable={runsTable}
             leaderName={leaderName}
-            onDeal={() => api.send({ t: "nextRound" })}
+            onDeal={() => once({ t: "nextRound" })}
             onRebuy={(seat) => admin({ t: "rebuy", seat })}
           />
         ) : me !== null ? (
@@ -152,7 +196,7 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
       <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        settings={TABLE_SETTINGS}
+        settings={SETTINGS}
         values={prefs}
         onChange={setPref}
         actions={
@@ -175,20 +219,15 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
 
 /**
  * The table's news as toasts: each move, said once. Taken from the frame's
- * own `announce` events, so the words are the game's; an undo has no events
- * of its own and is recognised by the log getting shorter.
+ * own `announce` events, so the words are the game's.
  */
-function useAnnouncements(frame: OnlineTableProps["frame"], state: ChipsState, me: SeatId | null) {
-  const seen = useRef<{ seq: number; log: number } | null>(null);
+function useAnnouncements(frame: OnlineTableProps["frame"], me: SeatId | null) {
+  const seen = useRef<number | null>(null);
   useEffect(() => {
     const prev = seen.current;
-    seen.current = { seq: frame.seq, log: state.log.length };
+    seen.current = frame.seq;
     // The first frame is a position, not news: a reconnect must not replay it.
-    if (!prev || prev.seq >= frame.seq) return;
-    if (frame.events.length === 0 && state.log.length < prev.log) {
-      announce("The last move was undone");
-      return;
-    }
+    if (prev === null || prev >= frame.seq) return;
     for (const e of frame.events) {
       if (e.t !== "announce") continue;
       const mine = e.actor !== undefined && e.actor === me;
@@ -196,7 +235,7 @@ function useAnnouncements(frame: OnlineTableProps["frame"], state: ChipsState, m
       const text = mine && e.selfText ? e.selfText : e.text;
       announce(`${who}${text}`, mine ? (e.selfTone ?? e.tone) : e.tone);
     }
-  }, [frame, state.log.length, me]);
+  }, [frame, me]);
 }
 
 /* ============================================================
@@ -208,7 +247,7 @@ function PotBanner({ state }: { state: ChipsState }) {
   return (
     <section aria-label="Pot" className="flex flex-col items-center gap-1 pt-2">
       <span className="eyebrow">Pot</span>
-      <AnimatedNumber value={pot} className="tnum font-title text-5xl font-light text-brass-200" />
+      <AnimatedNumber value={pot} format={chips} className="tnum font-title text-5xl font-light text-brass-200" />
       {state.phase === "betting" && betLevel(state) > 0 ? (
         <span className="tnum text-xs text-bone-400">Bet to match: {betLevel(state).toLocaleString()}</span>
       ) : null}
@@ -361,7 +400,7 @@ function HeroPanel({
       <div className="flex items-end justify-between">
         <div className="flex flex-col">
           <span className="eyebrow">Your stack</span>
-          <AnimatedNumber value={stack} className="tnum font-title text-4xl font-light text-bone-50" />
+          <AnimatedNumber value={stack} format={chips} className="tnum font-title text-4xl font-light text-bone-50" />
         </div>
         {inThisStreet > 0 ? (
           <div className="flex flex-col items-end">
@@ -442,7 +481,9 @@ function PotPicker({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-center text-sm text-bone-300">
-        Who won the <span className="font-bold text-bone-100">{potName(state, current.index)}</span> (
+        {/* "the pot", "the main pot", but plain "side pot 1". */}
+        Who won {potName(state, current.index).startsWith("side") ? "" : "the "}
+        <span className="font-bold text-bone-100">{potName(state, current.index)}</span> (
         <span className="tnum">{current.pot.amount.toLocaleString()}</span>)? Pick more than one to split it.
       </p>
       <div className="grid grid-cols-2 gap-2">
@@ -501,7 +542,8 @@ function HandOverPanel({
       {won.length > 0 ? <p className="tnum text-center text-sm text-bone-200">{won.join(" · ")}</p> : null}
       {me !== null && (state.stacks[me] ?? 0) === 0 ? (
         <p className="text-center text-sm text-bone-400">
-          You are out of chips.{state.rebuys ? ` ${runsTable ? "Buy" : `Ask ${leaderName} to buy`} you back in below.` : ""}
+          You are out of chips.
+          {state.rebuys ? (runsTable ? " Buy back in below." : ` Ask ${leaderName} to buy you back in.`) : ""}
         </p>
       ) : null}
       {runsTable && state.rebuys && busted.length > 0 ? (
@@ -515,7 +557,7 @@ function HandOverPanel({
       ) : null}
       {runsTable ? (
         <Button tone="primary" disabled={!canDeal} onClick={onDeal}>
-          {canDeal ? `Deal hand ${state.hand + 1}` : "Two players need chips to deal"}
+          {canDeal ? `Deal hand ${state.hand + 1}` : "Needs 2 players with chips"}
         </Button>
       ) : (
         <p className="py-1 text-center text-sm text-bone-400">Waiting for {leaderName} to deal the next hand.</p>
@@ -658,8 +700,9 @@ function ToolsSheet({
             );
           })}
           <p className="text-xs text-bone-500">
-            Stacks can be set between hands. Sitting out starts from the next hand. The button can move between
-            hands, or before anybody has acted.
+            Stacks can be set between hands. To fix a mistake, change both players so the total stays the same:
+            the money at the end is worked out from it. Sitting out starts from the next hand. The button can
+            move between hands, or before anybody has acted.
           </p>
         </section>
 

@@ -487,7 +487,8 @@ const POKER_CHIPS: GameSetupSpec = {
       max: 1000,
       step: 2,
       default: 10,
-      unit: plural("chip", "chips"),
+      // Read in the lobby's folded summary: "10 big blind".
+      unit: () => "big blind",
     },
     {
       kind: "number",
@@ -501,7 +502,7 @@ const POKER_CHIPS: GameSetupSpec = {
       max: 500,
       step: 1,
       default: 0,
-      unit: plural("chip", "chips"),
+      unit: () => "ante",
     },
     {
       kind: "toggle",

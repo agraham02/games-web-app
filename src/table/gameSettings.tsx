@@ -283,10 +283,12 @@ export function EndGameAction({
         {question} {note}
       </p>
       <div className="flex gap-2">
-        <Button size={size} className="flex-1" onClick={() => setAsking(false)}>
+        {/* `min-w-0` and tighter padding: two wide-tracked labels side by side
+            ran off the edge of a phone's sheet. */}
+        <Button size={size} className="min-w-0 flex-1 px-2" onClick={() => setAsking(false)}>
           {cancelLabel}
         </Button>
-        <Button tone="danger" size={size} className="flex-1" onClick={onEnd}>
+        <Button tone="danger" size={size} className="min-w-0 flex-1 px-2" onClick={onEnd}>
           {confirmLabel}
         </Button>
       </div>

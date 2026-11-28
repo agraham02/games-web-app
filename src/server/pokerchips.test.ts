@@ -94,6 +94,10 @@ describe("Poker Chips in a room", () => {
     expect(t.bo.conn.last("error")?.code).toBe("move-refused");
     send(t.ada.peer, { t: "undo" });
     expect(t.stateOf(t.ada)).toEqual(before);
+    // And the whole table is told.
+    expect(t.frameOf(t.bo).events).toContainEqual(
+      expect.objectContaining({ t: "announce", text: "The last move was undone" }),
+    );
   });
 
   it("waits for a player who drops on their turn, and lets the leader act for them", () => {

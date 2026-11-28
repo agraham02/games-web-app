@@ -83,8 +83,10 @@ export function logLine(entry: ChipsLogEntry, name: (seat: SeatId) => string): s
     }
     case "rebuy":
       return `${name(entry.seat)} bought back in for ${entry.amount}`;
-    case "adjust":
-      return `${name(entry.seat)}'s stack set to ${entry.to} (was ${entry.from})`;
+    case "adjust": {
+      const who = name(entry.seat);
+      return `${who === "You" ? "Your" : `${who}'s`} stack set to ${entry.to} (was ${entry.from})`;
+    }
     case "button":
       return `The button moved to ${name(entry.seat)}`;
     case "sit":
