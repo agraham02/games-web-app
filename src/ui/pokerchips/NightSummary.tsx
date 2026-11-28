@@ -25,14 +25,16 @@ export function NightSummary({ rows, className }: { rows: readonly NightRow[]; c
       <table className="w-full border-separate border-spacing-y-1 text-left">
         <thead>
           <tr className="text-[11px] font-semibold text-bone-400">
-            <th scope="col" className="px-2 font-semibold">
+            {/* The names get the room: on a small phone the headings had
+                it, and "Bartholomew" read "Bartho…". */}
+            <th scope="col" className="w-[40%] px-2 font-semibold">
               Player
             </th>
             <th scope="col" className="px-2 text-right font-semibold">
-              Bought in
+              Bought
             </th>
             <th scope="col" className="px-2 text-right font-semibold">
-              Ended with
+              Ended
             </th>
             <th scope="col" className="px-2 text-right font-semibold">
               +/−

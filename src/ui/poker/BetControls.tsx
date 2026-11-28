@@ -75,7 +75,7 @@ export function BetControls({
   // Every choice the same size and weight: the button you are shown first
   // is not the one you are being told to press.
   const choice =
-    "flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl bg-bone-50/8 px-2 py-2.5 text-base font-bold text-bone-100 ring-1 ring-bone-50/18 hover:bg-brass-400/15 hover:text-brass-300 active:bg-brass-400/20";
+    "flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl bg-bone-50/8 px-2 py-2.5 text-base font-bold text-bone-100 ring-1 ring-bone-50/18 hover:bg-brass-400/15 hover:text-brass-300 active:bg-brass-400/20 short:min-h-11 short:py-1.5";
 
   return (
     <div className="flex w-full flex-col gap-3">

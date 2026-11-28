@@ -502,6 +502,7 @@ const POKER_CHIPS: GameSetupSpec = {
       max: 500,
       step: 1,
       default: 0,
+      format: (n) => (n === 0 ? "No" : String(n)),
       unit: () => "ante",
     },
     {

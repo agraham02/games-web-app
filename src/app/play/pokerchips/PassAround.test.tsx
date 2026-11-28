@@ -7,8 +7,9 @@
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seatedNames } from "@/ui/pokerchips/localNight";
 import { resetNightCache } from "@/ui/pokerchips/nightStore";
-import { PassAround, seatedNames } from "./PassAround";
+import { PassAround } from "./PassAround";
 
 beforeEach(() => {
   window.localStorage.clear();

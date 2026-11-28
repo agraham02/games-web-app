@@ -160,8 +160,9 @@ counts, and 4 minutes leaves room for three attempts inside the 15-minute
 window.
 
 The important half is the other direction: **when nobody is connected it does
-nothing.** So it protects a game in play and stops the moment the last person
-leaves, after which the service sleeps as normal. It does not turn a free
+nothing** — save for a Poker Chips game whose players have all dropped, which
+the server keeps (and stays awake for) up to an hour. So it protects a game in
+play and stops the moment the last person leaves, after which the service sleeps as normal. It does not turn a free
 instance into an always-on one, does not spend the 750 monthly hours on an
 empty room, and is a small request every few minutes only while people are
 actually playing.

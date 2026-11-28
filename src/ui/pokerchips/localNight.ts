@@ -39,6 +39,13 @@ export type NightMove =
   | { t: "deal" }
   | { t: "undo" };
 
+/** What an unnamed player is called. */
+export const playerPlaceholder = (i: number) => `Player ${i + 1}`;
+
+/** The names as they will be played: tidied, and blanks filled in. */
+export const seatedNames = (names: readonly string[]) =>
+  names.map((n, i) => n.replace(/\s+/g, " ").trim() || playerPlaceholder(i));
+
 export const definitionFor = (settings: Record<string, unknown>) => {
   const s = GAMES.pokerchips.parse(settings);
   return createPokerChips({

@@ -235,17 +235,24 @@ export function ChipsScreen({
           </div>
         </div>
       ) : (
-        <>
-          <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+        // A phone held upright stacks the table over your buttons. On its
+        // side there is no height for that — the buttons alone covered every
+        // player — so they sit beside it.
+        <div className="flex min-h-0 flex-1 flex-col short:landscape:flex-row">
+          <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 short:landscape:gap-2 short:landscape:py-2">
             {pot}
             {status}
             {seats}
             {historyButton}
           </div>
-          <footer className="border-t border-bone-50/8 bg-felt-900/80 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
-            <div className="mx-auto w-full max-w-xl">{panel}</div>
+          {/* Never so tall (nine names to pick a winner from) that the
+              table above it is gone: it scrolls inside itself instead. */}
+          <footer className="max-h-[78svh] overflow-y-auto border-t border-bone-50/8 bg-felt-900/80 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] short:landscape:max-h-none short:landscape:flex short:landscape:w-[min(46%,24rem)] short:landscape:shrink-0 short:landscape:flex-col short:landscape:overflow-y-auto short:landscape:border-t-0 short:landscape:border-l short:landscape:pt-2 short:landscape:pr-[max(env(safe-area-inset-right),16px)]">
+            {/* `my-auto` rather than `justify-center`: a panel taller than
+                the column pins to its top and scrolls. */}
+            <div className="mx-auto w-full max-w-xl short:landscape:my-auto">{panel}</div>
           </footer>
-        </>
+        </div>
       )}
 
       <HistorySheet open={historyOpen} onClose={() => setHistoryOpen(false)} state={state} name={name} />

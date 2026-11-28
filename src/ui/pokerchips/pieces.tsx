@@ -31,12 +31,12 @@ export type NameOf = (seat: SeatId) => string;
 export function PotBanner({ state, now, large = false }: { state: ChipsState; now: number; large?: boolean }) {
   const pot = potShowing(state);
   return (
-    <section aria-label="Pot" className="flex flex-col items-center gap-1 pt-2">
+    <section aria-label="Pot" className="flex flex-col items-center gap-1 pt-2 short:gap-0 short:pt-0">
       <span className="eyebrow">Pot</span>
       <AnimatedNumber
         value={pot}
         format={chips}
-        className={`tnum font-title font-light text-brass-200 ${large ? "text-[clamp(4rem,12vw,9rem)] leading-none" : "text-5xl"}`}
+        className={`tnum font-title font-light text-brass-200 ${large ? "text-[clamp(4rem,12vw,9rem)] leading-none" : "text-5xl short:text-3xl"}`}
       />
       {state.phase === "betting" && betLevel(state) > 0 ? (
         <span className={`tnum text-bone-400 ${large ? "text-lg" : "text-xs"}`}>
@@ -209,7 +209,7 @@ export function SeatList({
           <li
             key={seat}
             aria-current={onTurn === seat ? "true" : undefined}
-            className={`flex items-center gap-3 rounded-xl px-3 ring-1 ${large ? "py-4 text-xl" : "py-2.5"} ${
+            className={`flex items-center gap-3 rounded-xl px-3 ring-1 ${large ? "py-4 text-xl" : "py-2.5 short:py-1.5"} ${
               onTurn === seat ? "bg-brass-400/12 ring-brass-400/60" : "bg-bone-50/4 ring-bone-50/8"
             } ${folded || status === "Sitting out" ? "opacity-55" : ""}`}
           >
@@ -272,11 +272,15 @@ export function HeroPanel({
   const range = has("bet") || has("raise") ? betRange(state, seat) : null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 short:gap-2">
       <div className="flex items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col">
           <span className="eyebrow truncate">{owner ? `${owner}'s stack` : "Your stack"}</span>
-          <AnimatedNumber value={stack} format={chips} className="tnum font-title text-4xl font-light text-bone-50" />
+          <AnimatedNumber
+            value={stack}
+            format={chips}
+            className="tnum font-title text-4xl font-light text-bone-50 short:text-2xl"
+          />
         </div>
         {inThisStreet > 0 ? (
           <div className="flex flex-col items-end">

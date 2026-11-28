@@ -78,7 +78,7 @@ export function Lobby({ api }: { api: RoomApi }) {
             {/* First, while there is one: after a game played for money this is
           what everybody came back to the lobby needing. It stays until the
           next game starts. */}
-            {room.tally ? <ChipsTally tally={room.tally} you={room.you} className="w-full" /> : null}
+            {room.tally ? <ChipsTally tally={room.tally} you={room.you} className="w-full max-w-2xl" /> : null}
             {room.settlement ? (
                 <SettleUp
                     settlement={room.settlement}

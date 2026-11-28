@@ -17,7 +17,16 @@ import { EndGameAction } from "@/table/gameSettings";
 import { announce, InfoSheet } from "@/ui/disclosure";
 import { SettleUp } from "@/room/SettleUp";
 import { ChipsScreen } from "@/ui/pokerchips/ChipsScreen";
-import { applyMove, newNight, nightRows, nightSettlement, type LocalNight, type NightMove } from "@/ui/pokerchips/localNight";
+import {
+  applyMove,
+  newNight,
+  nightRows,
+  nightSettlement,
+  playerPlaceholder,
+  seatedNames,
+  type LocalNight,
+  type NightMove,
+} from "@/ui/pokerchips/localNight";
 import { NightSummary } from "@/ui/pokerchips/NightSummary";
 import { keepNames, lastNames, useLocalNight } from "@/ui/pokerchips/nightStore";
 import { Button, buttonVariants } from "@/ui/primitives/Button";
@@ -40,12 +49,6 @@ export function PassAround() {
 /* ============================================================
    Setting up
    ============================================================ */
-
-const placeholder = (i: number) => `Player ${i + 1}`;
-
-/** The names as they will be played: blanks filled in. */
-export const seatedNames = (names: readonly string[]) =>
-  names.map((n, i) => n.replace(/\s+/g, " ").trim() || placeholder(i));
 
 function NightSetup({ onStart }: { onStart: (night: LocalNight) => void }) {
   const [names, setNames] = useState<string[]>(() => {
@@ -111,7 +114,7 @@ function NightSetup({ onStart }: { onStart: (night: LocalNight) => void }) {
               <input
                 value={name}
                 maxLength={MAX_NAME_LENGTH}
-                placeholder={placeholder(i)}
+                placeholder={playerPlaceholder(i)}
                 aria-label={`Name of player ${i + 1}`}
                 autoComplete="off"
                 onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))}
@@ -213,7 +216,8 @@ function NightTable({ night, onChange }: { night: LocalNight; onChange: (night: 
   };
 
   return (
-    <>
+    // The table's colours for its sheets too, which are drawn beside it.
+    <div data-game="pokerchips" className="contents">
       <ChipsScreen
         state={state}
         position={state}
@@ -255,7 +259,7 @@ function NightTable({ night, onChange }: { night: LocalNight; onChange: (night: 
           <EndTheNight onEnd={end} />
         </div>
       </InfoSheet>
-    </>
+    </div>
   );
 }
 
@@ -298,9 +302,11 @@ function NightResults({ night, onChange }: { night: LocalNight; onChange: (night
               Back to the table
             </Button>
           )}
-          <div className="w-full max-w-xs">
+          {/* A flex column, so the button is as wide as the one above it. */}
+          <div className="flex w-full max-w-xs flex-col">
             <EndGameAction
               onEnd={() => onChange(null)}
+              size="sm"
               label="Start a new night"
               question="Start a new night?"
               note="These results are cleared from this phone."
