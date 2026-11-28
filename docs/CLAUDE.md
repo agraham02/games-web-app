@@ -384,6 +384,37 @@ prediction with server reconciliation, the standard netcode answer:
   a move nobody answers in 8s. A move it cannot show still moves on the
   press: the tapped piece dips (`emitPress`), LRC's dice tumble from Roll.
 
+### Room changes, and Poker Chips moves, are shown before the server answers
+
+The same idea for the lobby (the user, 2026-11-28: "everything should have
+optimistic updates"), and exact for the same reason: the room is a pure
+state machine.
+
+- **`room/predictRoom.ts`** rebuilds the lobby's `Room` from the member's
+  `RoomView` (`session/roomView.ts`: `roomFromView`), runs the command
+  through the server's own `applyCommand`, and draws it with the server's
+  own `roomViewOf` (which `RoomRuntime.viewFor` now wraps). `RoomView.arranged`
+  carries the leader's raw seat plan, because the squared `seatPlan`
+  forgets where the bot seats were and the next change came out different.
+  Not predicted: anything while a game runs (except stepping away),
+  `shuffleSeats`, `startGame`, `enterGame`.
+- **Every request with a `reqId` is answered**: `ack` after whatever it
+  sent, or `error` with the id (`Router.route`, `peer.failures`). `useRoom`
+  keeps each guess (`unanswered`) re-applied over every room that arrives
+  until its answer, or 10s.
+- **Making a room** proposes its code (`createRoom.code`; the server takes it
+  if free) and its game (`createRoom.game`), so the lobby is drawn at once
+  (`predictCreatedRoom`) and the address bar has the code before the socket
+  is even open. **Joining** draws `LobbySkeleton` with the code. **Leaving**
+  goes home at once.
+- **Poker Chips** (`ui/pokerchips/predictChips.ts`): bets are numbered
+  moves (dropped once a frame's `handled` covers them); the leader's table
+  moves and deals are dropped by the next frame or a refused `reqId`. Undo
+  and the first deal (random button) are not guessed.
+- **The contracts**: `predictRoom.test.ts` and the "phone's guess" block in
+  `server/pokerchips.test.ts`, both through the real router, every guess
+  equal to what the server then sends.
+
 ### Frames stay whole; the socket is compressed
 
 A frame is a whole per-viewer snapshot (5–8KB of JSON in a card game), and

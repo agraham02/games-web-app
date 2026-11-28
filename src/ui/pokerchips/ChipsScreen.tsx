@@ -17,9 +17,9 @@
  *    holding it.
  *
  * It reads the state it is given and reports presses; the room's server or
- * the phone's own engine decides what they do. Nothing is predicted, because
- * nothing is animated and every move is a number. The leader's buttons are
- * enabled by the same `validateAdmin` the engine will hold them to.
+ * the phone's own engine decides what they do (in a room, the move is shown
+ * at once: `predictChips`). The leader's buttons are enabled by the same
+ * `validateAdmin` the engine will hold them to.
  */
 
 import { useRef, useState } from "react";

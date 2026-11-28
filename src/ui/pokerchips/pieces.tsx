@@ -282,7 +282,7 @@ export function HeroPanel({
           <AnimatedNumber
             value={stack}
             format={chips}
-            className="tnum font-title text-4xl font-light text-bone-50 short:text-2xl"
+            className="tnum font-title text-3xl font-light text-bone-50 short:text-2xl"
           />
         </div>
         {inThisStreet > 0 ? (

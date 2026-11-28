@@ -106,6 +106,10 @@ export function BetControls({
   }
 
   const Verb = verb === "bet" ? "Bet" : "Raise to";
+  // Lit: the size the amount is at. Two that come to the same amount (half
+  // the pot and the pot, both below the least raise) light only the first.
+  const presets = betPresets(pot, range);
+  const picked = presets.findIndex((p) => p.to === amount);
   return (
     <div className={`flex w-full flex-col ${compact ? "gap-1.5" : "gap-2.5"}`}>
       <div className="flex flex-col items-center gap-2">
@@ -122,14 +126,14 @@ export function BetControls({
           size={compact ? "sm" : "lg"}
         />
         <div className="flex w-full justify-center gap-2">
-          {betPresets(pot, range).map((preset) => (
+          {presets.map((preset, i) => (
             <button
               key={preset.label}
               type="button"
-              aria-pressed={amount === preset.to}
+              aria-pressed={i === picked}
               onClick={() => setAmount(preset.to)}
               className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ring-1 ${
-                amount === preset.to
+                i === picked
                   ? "bg-brass-400/18 text-brass-200 ring-brass-400/60"
                   : "bg-bone-50/4 text-bone-300 ring-bone-50/12 hover:bg-brass-400/12 hover:text-brass-300"
               }`}
