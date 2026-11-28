@@ -25,6 +25,7 @@ import { useTableSounds } from "@/table/tableSounds";
 import { useYourTurnCue } from "@/table/yourTurn";
 import { announce } from "@/ui/disclosure";
 import { ChipsScreen } from "@/ui/pokerchips/ChipsScreen";
+import { Button } from "@/ui/primitives/Button";
 import { useMediaQuery } from "@/ui/useMediaQuery";
 import { useWakeLock } from "@/ui/useWakeLock";
 import { ChipsTally } from "../ChipsTally";
@@ -65,7 +66,8 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
 
 
   return (
-    <>
+    // The table's colours for its sheets too, which are drawn beside it.
+    <div data-game="pokerchips" className="contents">
       <ChipsScreen
         state={state}
         position={frame}
@@ -93,6 +95,13 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
               </p>
               {room.tally ? <ChipsTally tally={room.tally} you={room.you} /> : null}
               {room.settlement ? <SettleUp settlement={room.settlement} you={room.you} /> : null}
+              {/* This table does not end by itself when people step away
+                  (it holds their chips), so the winner's panel ends it. */}
+              {room.youAreLeader ? (
+                <Button tone="primary" className="w-full shrink-0" onClick={api.endGame}>
+                  Back to the lobby
+                </Button>
+              ) : null}
             </div>
           ) : null
         }
@@ -118,7 +127,7 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
           />
         }
       />
-    </>
+    </div>
   );
 }
 

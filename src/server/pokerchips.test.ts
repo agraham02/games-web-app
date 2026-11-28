@@ -201,6 +201,36 @@ describe("Poker Chips in a room", () => {
     expect(t.ada.conn.last("room")!.room.tally).toBeNull();
   });
 
+  it("unsettles a finished game when its last award is undone, and settles it again", () => {
+    // No rebuys and two players all in: one award ends the game.
+    const ada = peerFor("ada");
+    send(ada.peer, { t: "createRoom", name: "Ada" });
+    const code = ada.conn.last("room")!.room.code;
+    const bo = peerFor("bo");
+    send(bo.peer, { t: "joinRoom", code, name: "Bo" });
+    const settings = { rebuys: false, buyIn: 2000 };
+    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings, seats: 2, difficulty: "steady" });
+    send(ada.peer, { t: "startGame" });
+    const frame = () => ada.conn.last("frame")!.frame as FrameView;
+    const mover = () => ((bo.conn.last("frame")!.frame as FrameView).seat === frame().currentSeat ? bo : ada);
+    send(mover().peer, { t: "action", action: { t: "allIn" } });
+    send(mover().peer, { t: "action", action: { t: "call" } });
+    const roomNow = () => ada.conn.last("room")!.room;
+
+    send(ada.peer, { t: "admin", action: { t: "awardPot", pot: 0, winners: [0] } });
+    expect(frame().isOver).toBe(true);
+    expect(roomNow().tally!.rows.map((r) => r.final).sort()).toEqual([0, 2000]);
+    const first = roomNow().settlement!.payments[0]!;
+
+    send(ada.peer, { t: "undo" });
+    expect(frame().isOver).toBe(false);
+    expect(roomNow().tally).toBeNull();
+    expect(roomNow().settlement).toBeNull();
+
+    send(ada.peer, { t: "admin", action: { t: "awardPot", pot: 0, winners: [1] } });
+    expect(roomNow().settlement!.payments[0]).toMatchObject({ from: first.to, to: first.from });
+  });
+
   it("names a seat that changed hands after both its players", () => {
     const t = table();
     send(t.onTurn().peer, { t: "action", action: { t: "fold" } });

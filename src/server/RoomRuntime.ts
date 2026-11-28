@@ -860,6 +860,13 @@ export class RoomRuntime {
       this.settledAtEnd = true;
       this.settle();
       this.broadcastRoom();
+    } else if (this.settledAtEnd && !session.definition.isOver(after)) {
+      // The ending was taken back (Poker Chips' Undo, on a last pot paid to
+      // the wrong player): the game is on again, and nothing is settled.
+      this.settledAtEnd = false;
+      this.settlement = null;
+      this.tally = null;
+      this.broadcastRoom();
     }
     session.settled();
     this.syncAutoContinue();
