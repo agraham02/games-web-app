@@ -124,7 +124,7 @@ export function ChipsScreen({
   const deal = () => once(onDeal);
 
   const onTurn = state.phase === "betting" ? (state.toAct[0] ?? null) : null;
-  const pausedBy = leaderName === "the leader" ? "The leader" : leaderName;
+  const pausedBy = shared ? null : leaderName === "the leader" ? "The leader" : leaderName;
 
   const pot = <PotBanner state={state} now={now} large={wide} />;
   const status = (
@@ -135,6 +135,7 @@ export function ChipsScreen({
       away={away}
       runsTable={runsTable}
       pausedBy={pausedBy}
+      shared={shared}
       large={wide}
       onActFor={(forSeat, action) => admin({ t: "actFor", seat: forSeat, action })}
     />

@@ -141,11 +141,11 @@ export function HomeScreen({ lab = false }: { lab?: boolean }) {
                 >
                   Play with friends
                 </Button>
-                {entry.humansOnly ? null : (
-                  <Link href={`/play/${id}`} className="text-link">
-                    Play solo
-                  </Link>
-                )}
+                {/* A humans-only game has no bots to play alone with; its
+                    page here is the whole table on one phone. */}
+                <Link href={`/play/${id}`} className="text-link">
+                  {entry.humansOnly ? "Use one phone" : "Play solo"}
+                </Link>
               </div>
             </div>
           </div>

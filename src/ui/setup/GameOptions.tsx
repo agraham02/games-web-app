@@ -56,6 +56,8 @@ export interface GameOptionsProps {
   onChange: (next: SetupValue) => void;
   /** Shown, not changeable: a room's settings, for anyone but the leader. */
   locked?: boolean;
+  /** False where the form asks for the players itself (one-phone Poker Chips). */
+  showPlayers?: boolean;
   className?: string;
 }
 
@@ -70,7 +72,15 @@ export function fieldCount(game: GameId, value: SetupValue, mode: SetupMode): nu
   return others + toggles + houseRules + 1 /* players */ + (spec.difficulty ? 1 : 0);
 }
 
-export function GameOptions({ game, mode, value, onChange, locked = false, className }: GameOptionsProps) {
+export function GameOptions({
+  game,
+  mode,
+  value,
+  onChange,
+  locked = false,
+  showPlayers = true,
+  className,
+}: GameOptionsProps) {
   const spec = GAMES[game].setup;
   const { settings } = value;
   const bounds = useMemo(() => seatBounds(game, settings), [game, settings]);
@@ -115,7 +125,7 @@ export function GameOptions({ game, mode, value, onChange, locked = false, class
       >
         {rulesets.map(field)}
 
-        {GAMES[game].humansOnly ? (
+        {!showPlayers ? null : GAMES[game].humansOnly ? (
           // Nobody picks a number: everyone in the room is dealt in.
           <SetupField
             label="Players"

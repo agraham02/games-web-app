@@ -730,7 +730,8 @@ function TurnTimerField({
  * taking that answer is one tap instead of three.
  */
 function WaitingForPeople({ gameId }: { gameId: GameId | null }) {
-    // A humans-only game has no solo version to offer meanwhile.
+    // A humans-only game has no solo version to offer meanwhile: only the
+    // whole table on one phone.
     if (gameId && GAMES[gameId].humansOnly) {
         return (
             <div className="flex flex-col items-center gap-2 rounded-lg bg-black/25 px-4 py-3 text-center">
@@ -738,6 +739,12 @@ function WaitingForPeople({ gameId }: { gameId: GameId | null }) {
                     {GAMES[gameId].name} needs {MIN_ROOM_PLAYERS} people at the
                     table. Send the link above to everyone playing.
                 </p>
+                <Link
+                    href={`/play/${gameId}`}
+                    className="text-xs font-semibold text-brass-300 underline-offset-4 hover:underline"
+                >
+                    Or pass one phone around →
+                </Link>
             </div>
         );
     }

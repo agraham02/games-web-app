@@ -114,6 +114,7 @@ export function StatusLine({
   away,
   runsTable,
   pausedBy,
+  shared = false,
   large = false,
   onActFor,
 }: {
@@ -122,16 +123,20 @@ export function StatusLine({
   name: NameOf;
   away: ReadonlySet<SeatId>;
   runsTable: boolean;
-  /** Who is said to have paused the table: a name, or "The leader". */
-  pausedBy: string;
+  /** Who is said to have paused the table: a name, "The leader", or null
+   * on a phone the table shares. */
+  pausedBy: string | null;
+  /** On a shared phone the line says whose turn it is, to hand it to them. */
+  shared?: boolean;
   large?: boolean;
   onActFor: (seat: SeatId, action: ChipsAction) => void;
 }) {
   const hint = boardHint(state);
   const seat = state.phase === "betting" ? (state.toAct[0] ?? null) : null;
   let line: string | null = null;
-  if (state.paused) line = `${pausedBy} paused the table.`;
+  if (state.paused) line = pausedBy === null ? "The table is paused." : `${pausedBy} paused the table.`;
   else if (seat !== null && seat === me) line = "Your turn.";
+  else if (seat !== null && shared) line = `${name(seat)}'s turn.`;
   else if (seat !== null) line = away.has(seat) ? `${name(seat)} is not connected.` : `Waiting on ${name(seat)}.`;
 
   // A player whose phone died is still at the table: the leader may check,
