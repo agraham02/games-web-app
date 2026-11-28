@@ -19,7 +19,7 @@ import {
   amountToCall,
   betRange,
   deriveStreet,
-  highestStreetCommitted,
+  betLevel,
   positionBadge,
   potTotal,
   seatHoleCards,
@@ -521,7 +521,7 @@ function BettingPanel({
   // what they have already put in. The call amount is the difference, and
   // showing only the difference ("Call $50" after a raise to $100) read as
   // "the bet is $50".
-  const currentBet = highestStreetCommitted(state);
+  const currentBet = betLevel(state);
   const myBet = state.streetCommitted[me] ?? 0;
   const totalBet = state.totalCommitted[me] ?? 0;
   const toCall = amountToCall(state, me);

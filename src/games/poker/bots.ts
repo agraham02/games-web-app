@@ -46,7 +46,8 @@ import type { BotDifficulty, BotStrategy, SeatId } from "@/engine/types";
 import type { Rng } from "@/engine/rng";
 import { personality, stableRoll, type BotPersonality } from "@/games/_shared/botPersonality";
 import { equityFor, MAX_MODELLED_OPPONENTS } from "./equity";
-import { amountToCall, betRange, contestingSeats, potTotal, seatHoleCards } from "./state";
+import { mayRaise } from "@/games/_shared/holdemBetting";
+import { amountToCall, betLevel, betRange, contestingSeats, potTotal, seatHoleCards } from "./state";
 import type { PokerAction, PokerState } from "./types";
 
 /* ============================================================
@@ -104,7 +105,8 @@ function readSpot(state: PokerState, seat: SeatId, tier: BotDifficulty): Spot {
     opponents,
     stack: state.stacks[seat] ?? 0,
     committed: state.totalCommitted[seat] ?? 0,
-    highest: Math.max(0, ...Object.values(state.streetCommitted)),
+    // The bet to match: what decides bet against raise, as the rules do.
+    highest: betLevel(state),
     already,
     preflop: state.communityOrder.length === 0,
   };
@@ -274,7 +276,7 @@ function chooseBettingAction(
   const spot = readSpot(state, seat, tier);
 
   const range = betRange(state, seat);
-  const canRaise = !state.raiseCapped && range.max > spot.already;
+  const canRaise = mayRaise(state, seat);
   const raisesLeft = state.raisesThisStreet < MAX_RAISES[tier];
 
   // A bluff needs somebody to fold. Against three or more opponents

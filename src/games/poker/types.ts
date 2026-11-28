@@ -19,15 +19,11 @@
  */
 
 import type { PieceId, SeatId } from "@/engine/types";
+import type { BettingState, PotLayer, Street } from "@/games/_shared/holdemBetting";
 
-export type PokerStreet = "preflop" | "flop" | "turn" | "river";
+export type PokerStreet = Street;
 
-export interface PotLayer {
-  amount: number;
-  /** Non-folded seats who covered this layer's contribution level —
-   * whoever holds the best hand among these splits it. */
-  eligible: SeatId[];
-}
+export type { PotLayer };
 
 export interface PokerHandResult {
   /** False when the hand ended by everyone-but-one folding — no hand was
@@ -72,16 +68,20 @@ export interface PendingShowdown {
   contested: SeatId[];
 }
 
-export interface PokerState {
+/**
+ * Everything about the chips — stacks, blinds, the button, who is in, what
+ * each has put in, whose turn it is — is the shared `BettingState`
+ * (`_shared/holdemBetting.ts`), which Poker Chips plays by too. This adds
+ * the cards, and the match around the hands. Digital Poker has no antes, so
+ * `ante` is always 0; `street` moves with the community cards.
+ *
+ * Its `folded` only ever has entries for seats DEALT INTO this hand
+ * (`dealtSeats` reads its keys as who is in the hand, for the whole of it).
+ */
+export interface PokerState extends BettingState {
   // ---- match-scoped: persist across hands ----
-  seats: number;
-  smallBlind: number;
-  bigBlind: number;
   /** 1-based; 0 before the first deal. */
   hand: number;
-  button: SeatId;
-  /** Chips NOT committed to the current hand's pot. */
-  stacks: Record<SeatId, number>;
   /** Set once only one seat has stack > 0. */
   winner: SeatId | null;
 
@@ -105,58 +105,9 @@ export interface PokerState {
    * draw pile.
    */
   deck: PieceId[];
-  /** Reveal order — length derives the street (0 preflop, 3 flop, 4
-   * turn, 5 river). See `deriveStreet`. */
+  /** Reveal order — 0 cards preflop, 3 on the flop, 4 the turn, 5 the
+   * river, in step with `street`. */
   communityOrder: PieceId[];
-  /** Only ever has entries for seats DEALT INTO this hand — see
-   * `dealtSeats`, which reads this map's keys as the source of truth for
-   * "who is in this hand" for the whole hand's lifetime. */
-  folded: Record<SeatId, boolean>;
-  /** This street only; every entry resets to 0 when a street closes. */
-  streetCommitted: Record<SeatId, number>;
-  /** The whole hand — side-pot layering (`computePots`) reads this. */
-  totalCommitted: Record<SeatId, number>;
-  /** The size of the last FULL bet/raise this street — the increment a
-   * new raise must at least match to reopen the action. */
-  lastRaiseSize: number;
-  /**
-   * How many full bets/raises have landed THIS street, reset to 0 when
-   * a street closes. Public information — everyone at the table can
-   * count the raises — so `playerView` leaves it alone.
-   *
-   * Carried on the state rather than inferred by the bots because a
-   * bot re-deriving a fact `rules.ts` already knows is how this game
-   * shipped its one pre-release bug (bots read "bet vs raise" off
-   * `amountToCall` while `legalActions` read it off
-   * `highestStreetCommitted`). `lastRaiseSize` cannot answer this:
-   * several different raise sequences produce the same increment.
-   *
-   * What reads it: `bots.ts` raises its required equity for each raise
-   * already faced. Without that, a bot's preflop strength never changes
-   * within a street, so two bots that both liked their hands re-raised
-   * each other until one was all-in — the reported "bots go all-in way
-   * too much" bug.
-   */
-  raisesThisStreet: number;
-  /**
-   * Set once an incomplete (under-minraise) all-in raise happens this
-   * street. Deliberate scope cut from exact casino rules: rather than
-   * tracking, per seat, whether they'd already closed out their raise
-   * rights before the short all-in landed, betting simply closes for
-   * EVERYONE for the rest of the street once this fires — everyone
-   * still owed a response may only call or fold. This is one of the
-   * most obscure rules in poker and rarely enforced precisely even at a
-   * real casual table; the simplification costs nothing on the much
-   * more common path (a seat who already called being denied a phantom
-   * re-raise right) and only differs from exact casino rules in the
-   * rare case of a NOT-yet-acted seat also losing a raise it would
-   * technically still be owed.
-   */
-  raiseCapped: boolean;
-  /** Ordered queue of seats still owed a response this street.
-   * `toAct[0]` is whoever's turn it is; empty once the street is
-   * settled. */
-  toAct: SeatId[];
   pendingShowdown: PendingShowdown | null;
   result: PokerHandResult | null;
 }

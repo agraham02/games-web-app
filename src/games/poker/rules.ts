@@ -52,31 +52,34 @@ import type {
 import { HERO } from "@/engine/types";
 import type { Rng } from "@/engine/rng";
 import { parseCard, shuffledDeck, standardDeck } from "@/games/_shared/cards";
+import {
+  applyBet,
+  handStage,
+  legalBets,
+  nextStreet,
+  startHand,
+  validateBet,
+  type BetStep,
+} from "@/games/_shared/holdemBetting";
 import { bestOfSeven } from "./hand";
 import {
   MAX_SEATS,
   MIN_SEATS,
-  actableSeats,
   SHOWDOWN_GRACE_MS,
   SHOWDOWN_MS,
   amountToCall,
   awardPots,
   betRange,
-  bigBlindOf,
   computePots,
   contestingSeats,
   dealtSeats,
-  deriveStreet,
   liveMatchSeats,
   nextButton,
-  postflopOrder,
-  preflopOrder,
   seatHoleCards,
   seatOrderAfter,
-  smallBlindOf,
 } from "./state";
 import { pokerBots } from "./bots";
-import type { PokerAction, PokerState, PokerStreet } from "./types";
+import type { PokerAction, PokerState } from "./types";
 
 export { MIN_SEATS, MAX_SEATS };
 
@@ -106,13 +109,6 @@ export function isHiddenCard(id: PieceId): boolean {
   return id.startsWith(HIDDEN_CARD_PREFIX);
 }
 
-const STREET_AFTER: Record<Exclude<PokerStreet, "river">, PokerStreet> = {
-  preflop: "flop",
-  flop: "turn",
-  turn: "river",
-};
-
-
 /* ============================================================
    Setup and the deal
    ============================================================ */
@@ -135,6 +131,7 @@ export function makeSetup(startingStack: number, bigBlind: number) {
       seats,
       smallBlind: Math.max(1, Math.round(bigBlind / 2)),
       bigBlind,
+      ante: 0,
       hand: 0,
       button: 0,
       stacks,
@@ -142,12 +139,13 @@ export function makeSetup(startingStack: number, bigBlind: number) {
       cardOwner,
       deck,
       communityOrder: [],
+      street: "preflop",
       folded: {},
       streetCommitted: {},
       totalCommitted: {},
       lastRaiseSize: bigBlind,
       raisesThisStreet: 0,
-      raiseCapped: false,
+      actedAt: {},
       toAct: [],
       pendingShowdown: null,
       result: null,
@@ -155,8 +153,8 @@ export function makeSetup(startingStack: number, bigBlind: number) {
   };
 }
 
-/** Deals (or redeals) a hand: posts blinds, shuffles, deals hole cards,
- * and rotates the button. Returns straight through `afterStreetCloses`
+/** Deals (or redeals) a hand: shuffles, deals hole cards, rotates the
+ * button and posts the blinds. Returns straight through `afterStreetCloses`
  * so a preflop hand where a blind post already leaves ≤1 seat able to
  * act (an all-in blind, heads-up) runs straight out to showdown instead
  * of stalling on a turn nobody can take. */
@@ -176,12 +174,6 @@ export function startRound(state: PokerState, rng: Rng): ReduceResult<PokerState
   // that rotates from wherever it last sat, skipping busted seats.
   const button = state.hand === 0 ? rng.pick(dealt) : nextButton(state, state.button);
 
-  const folded: Record<SeatId, boolean> = {};
-  for (const s of dealt) folded[s] = false;
-
-  const sb = smallBlindOf(button, dealt, state.seats);
-  const bb = bigBlindOf(button, dealt, state.seats);
-
   const shuffled = shuffledDeck(rng);
   const cardOwner: PokerState["cardOwner"] = {};
   for (const card of shuffled) cardOwner[card.id] = "deck";
@@ -197,59 +189,34 @@ export function startRound(state: PokerState, rng: Rng): ReduceResult<PokerState
   }
   const deck = shuffled.slice(cursor).map((c) => c.id);
 
-  const stacks = { ...state.stacks };
-  const streetCommitted: Record<SeatId, number> = {};
-  const totalCommitted: Record<SeatId, number> = {};
-  for (const s of dealt) {
-    streetCommitted[s] = 0;
-    totalCommitted[s] = 0;
-  }
-  const postBlind = (seat: SeatId, amount: number) => {
-    const posted = Math.min(amount, stacks[seat] ?? 0);
-    stacks[seat] = (stacks[seat] ?? 0) - posted;
-    streetCommitted[seat] = posted;
-    totalCommitted[seat] = posted;
-  };
-  postBlind(sb, state.smallBlind);
-  postBlind(bb, state.bigBlind);
-
-  let next: PokerState = {
-    ...state,
-    hand: state.hand + 1,
+  // The chips: blinds posted, and the preflop queue (`startHand`).
+  const { state: next, posts } = startHand<PokerState>(
+    {
+      ...state,
+      hand: state.hand + 1,
+      cardOwner,
+      deck,
+      communityOrder: [],
+      pendingShowdown: null,
+      result: null,
+    },
     button,
-    stacks,
-    cardOwner,
-    deck,
-    communityOrder: [],
-    folded,
-    streetCommitted,
-    totalCommitted,
-    lastRaiseSize: state.bigBlind,
-    raisesThisStreet: 0,
-    raiseCapped: false,
-    toAct: [],
-    pendingShowdown: null,
-    result: null,
-  };
-  next = { ...next, toAct: preflopOrder(next) };
+    dealt,
+  );
 
   events.push({ t: "phase", phase: "preflop" });
-  events.push({
-    t: "announce",
-    seat: sb,
-    actor: sb,
-    text: `posts the $${state.smallBlind} small blind`,
-    selfText: `post the $${state.smallBlind} small blind`,
-    tone: "info",
-  });
-  events.push({
-    t: "announce",
-    seat: bb,
-    actor: bb,
-    text: `posts the $${state.bigBlind} big blind`,
-    selfText: `post the $${state.bigBlind} big blind`,
-    tone: "info",
-  });
+  for (const post of posts) {
+    const blind = post.kind === "smallBlind" ? "small blind" : "big blind";
+    const allIn = post.allIn ? " — all in" : "";
+    events.push({
+      t: "announce",
+      seat: post.seat,
+      actor: post.seat,
+      text: `posts the $${post.amount} ${blind}${allIn}`,
+      selfText: `post the $${post.amount} ${blind}${allIn}`,
+      tone: "info",
+    });
+  }
 
   return afterStreetCloses(next, events);
 }
@@ -260,138 +227,51 @@ export function startRound(state: PokerState, rng: Rng): ReduceResult<PokerState
 
 export function reduce(state: PokerState, action: PokerAction): ReduceResult<PokerState> {
   switch (action.t) {
-    case "fold":
-      return reduceFold(state);
-    case "check":
-      return reduceCheckOrCall(state, false);
-    case "call":
-      return reduceCheckOrCall(state, true);
-    case "bet":
-    case "raise":
-      return reduceBetOrRaise(state, action.to);
     case "show":
       return reduceShowOrMuck(state, true);
     case "muck":
       return reduceShowOrMuck(state, false);
+    default:
+      return reduceBetting(state, action);
   }
 }
 
-function reduceFold(state: PokerState): ReduceResult<PokerState> {
+/** A bet's size as a whole number inside what the seat may bet. A number
+ * that is not one is left alone, for the engine to refuse. */
+function wholeBet<A extends PokerAction>(state: PokerState, action: A): A {
+  if (action.t !== "bet" && action.t !== "raise") return action;
   const seat = state.toAct[0];
-  if (seat === undefined) return { state, events: [] };
-  const events: GameEvent[] = [
-    { t: "announce", seat, actor: seat, text: "folds", selfText: "fold", tone: "info" },
-  ];
-  const folded = { ...state.folded, [seat]: true };
-  const next: PokerState = { ...state, folded, toAct: state.toAct.slice(1) };
-  return afterStreetCloses(next, events);
-}
-
-function reduceCheckOrCall(state: PokerState, isCall: boolean): ReduceResult<PokerState> {
-  const seat = state.toAct[0];
-  if (seat === undefined) return { state, events: [] };
-
-  const stacks = { ...state.stacks };
-  const streetCommitted = { ...state.streetCommitted };
-  const totalCommitted = { ...state.totalCommitted };
-  let text = "checks";
-  let selfText = "check";
-
-  if (isCall) {
-    const toCall = Math.min(amountToCall(state, seat), stacks[seat] ?? 0);
-    if (toCall > 0) {
-      stacks[seat] = (stacks[seat] ?? 0) - toCall;
-      streetCommitted[seat] = (streetCommitted[seat] ?? 0) + toCall;
-      totalCommitted[seat] = (totalCommitted[seat] ?? 0) + toCall;
-      const allIn = stacks[seat] === 0 ? " — all in" : "";
-      text = `calls $${toCall}${allIn}`;
-      selfText = `call $${toCall}${allIn}`;
-    }
-  }
-
-  const events: GameEvent[] = [{ t: "announce", seat, actor: seat, text, selfText, tone: "info" }];
-  const next: PokerState = {
-    ...state,
-    stacks,
-    streetCommitted,
-    totalCommitted,
-    toAct: state.toAct.slice(1),
-  };
-  return afterStreetCloses(next, events);
-}
-
-function reduceBetOrRaise(state: PokerState, to: number): ReduceResult<PokerState> {
-  const seat = state.toAct[0];
-  if (seat === undefined || state.raiseCapped) return { state, events: [] };
-
+  if (seat === undefined || typeof action.to !== "number" || !Number.isFinite(action.to)) return action;
   const range = betRange(state, seat);
-  const clamped = Math.max(range.min, Math.min(range.max, Math.round(to)));
-  const already = state.streetCommitted[seat] ?? 0;
-  const added = clamped - already;
-  if (added <= 0) return { state, events: [] };
+  return { ...action, to: Math.max(range.min, Math.min(range.max, Math.round(action.to))) };
+}
 
-  const stacks = { ...state.stacks, [seat]: (state.stacks[seat] ?? 0) - added };
-  const streetCommitted = { ...state.streetCommitted, [seat]: clamped };
-  const totalCommitted = {
-    ...state.totalCommitted,
-    [seat]: (state.totalCommitted[seat] ?? 0) + added,
-  };
+function reduceBetting(
+  state: PokerState,
+  action: Exclude<PokerAction, { t: "show" } | { t: "muck" }>,
+): ReduceResult<PokerState> {
+  const { state: next, step } = applyBet(state, wholeBet(state, action));
+  if (!step) return { state, events: [] };
+  return afterStreetCloses(next, [announceStep(step)]);
+}
 
-  const highestBefore = Math.max(0, ...Object.values(state.streetCommitted));
-  const increment = clamped - highestBefore;
-  const isFullRaise = highestBefore === 0 || increment >= state.lastRaiseSize;
-  const isAllInShove = clamped === range.max;
-
-  let toAct: SeatId[];
-  let lastRaiseSize = state.lastRaiseSize;
-  let raisesThisStreet = state.raisesThisStreet;
-  // Explicit `boolean` annotation: the early-return guard above narrows
-  // `state.raiseCapped` to the literal `false` from this point on, which
-  // would otherwise infer this variable's type as `false` too and reject
-  // the `raiseCapped = true` assignment below.
-  let raiseCapped: boolean = state.raiseCapped;
-
-  if (isFullRaise) {
-    lastRaiseSize = increment;
-    raisesThisStreet += 1;
-    const eligible = new Set(actableSeats(state).filter((s) => s !== seat));
-    toAct = seatOrderAfter(seat, state.seats).filter((s) => eligible.has(s));
-  } else {
-    // An incomplete all-in raise — only reachable when `clamped ===
-    // range.max` for a seat too short to make a full raise, since
-    // `betRange`'s own `min` is always a full raise otherwise. See
-    // `PokerState.raiseCapped`'s doc for why this closes betting for
-    // the rest of the street entirely, rather than tracking per-seat
-    // reopen eligibility.
-    raiseCapped = true;
-    const eligible = new Set(
-      actableSeats(state).filter((s) => s !== seat && (streetCommitted[s] ?? 0) < clamped),
-    );
-    toAct = seatOrderAfter(seat, state.seats).filter((s) => eligible.has(s));
-  }
-
-  const events: GameEvent[] = [
-    {
-      t: "announce",
-      seat,
-      actor: seat,
-      text: `${highestBefore === 0 ? "bets" : "raises to"} $${clamped}${isAllInShove ? " — all in" : ""}`,
-      selfText: `${highestBefore === 0 ? "bet" : "raise to"} $${clamped}${isAllInShove ? " — all in" : ""}`,
-      tone: "info",
-    },
-  ];
-
-  const next: PokerState = {
-    ...state,
-    stacks,
-    streetCommitted,
-    totalCommitted,
-    lastRaiseSize,
-    raisesThisStreet,
-    raiseCapped,
-    toAct,
-  };
-  return afterStreetCloses(next, events);
+function announceStep(step: BetStep): GameEvent {
+  const allIn = step.allIn ? " — all in" : "";
+  const [text, selfText] = (() => {
+    switch (step.kind) {
+      case "fold":
+        return ["folds", "fold"];
+      case "check":
+        return ["checks", "check"];
+      case "call":
+        return [`calls $${step.added}${allIn}`, `call $${step.added}${allIn}`];
+      case "bet":
+        return [`bets $${step.to}${allIn}`, `bet $${step.to}${allIn}`];
+      case "raise":
+        return [`raises to $${step.to}${allIn}`, `raise to $${step.to}${allIn}`];
+    }
+  })();
+  return { t: "announce", seat: step.seat, actor: step.seat, text, selfText, tone: "info" };
 }
 
 function reduceShowOrMuck(state: PokerState, show: boolean): ReduceResult<PokerState> {
@@ -445,10 +325,10 @@ function reduceShowOrMuck(state: PokerState, show: boolean): ReduceResult<PokerS
 function afterStreetCloses(state: PokerState, events: GameEvent[]): ReduceResult<PokerState> {
   let s = state;
   for (;;) {
-    if (s.toAct.length > 0) return { state: s, events };
-    const contesting = contestingSeats(s);
-    if (contesting.length <= 1) return settleHand(s, events, false);
-    if (deriveStreet(s) === "river") return settleHand(s, events, true);
+    const stage = handStage(s);
+    if (stage === "betting") return { state: s, events };
+    if (stage === "won") return settleHand(s, events, false);
+    if (stage === "showdown") return settleHand(s, events, true);
     s = advanceStreet(s, events);
   }
 }
@@ -466,9 +346,7 @@ function afterStreetCloses(state: PokerState, events: GameEvent[]): ReduceResult
  * and a flop's three cards flew and flipped together. Poker is a slow
  * game; its board is dealt card by card. */
 function advanceStreet(state: PokerState, events: GameEvent[]): PokerState {
-  const street = deriveStreet(state);
-  const nextStreet = STREET_AFTER[street as Exclude<PokerStreet, "river">];
-  const dealCount = nextStreet === "flop" ? 3 : 1;
+  const dealCount = state.street === "preflop" ? 3 : 1;
 
   let deck = state.deck;
   const cardOwner = { ...state.cardOwner };
@@ -500,23 +378,11 @@ function advanceStreet(state: PokerState, events: GameEvent[]): PokerState {
     events.push({ t: "pause" });
   }
 
-  const streetCommitted: Record<SeatId, number> = {};
-  for (const s of dealtSeats(state)) streetCommitted[s] = 0;
+  // The betting for the new street: bets cleared, the queue from the
+  // button's left (and nobody on it when nobody can bet any more).
+  const next = nextStreet<PokerState>({ ...state, deck, cardOwner, communityOrder });
 
-  let next: PokerState = {
-    ...state,
-    deck,
-    cardOwner,
-    communityOrder,
-    streetCommitted,
-    lastRaiseSize: state.bigBlind,
-    raisesThisStreet: 0,
-    raiseCapped: false,
-    toAct: [],
-  };
-  next = { ...next, toAct: postflopOrder(next) };
-
-  events.push({ t: "phase", phase: nextStreet });
+  events.push({ t: "phase", phase: next.street });
   return next;
 }
 
@@ -643,70 +509,33 @@ export function deadline(
 
 export function legalActions(state: PokerState, seat: SeatId): PokerAction[] {
   if (currentSeat(state) !== seat) return [];
-
   if (state.pendingShowdown) return [{ t: "show" }, { t: "muck" }];
-
-  const toCall = amountToCall(state, seat);
-  const out: PokerAction[] = [];
-  // No free-choice fold: folding when a check is free is never a real
-  // tradeoff in this app — the same reasoning that dropped Rummy's claim
-  // bar's "Pass" button (see [[no-free-choice-buttons]]).
-  if (toCall === 0) {
-    out.push({ t: "check" });
-  } else {
-    out.push({ t: "fold" });
-    out.push({ t: "call" });
-  }
-
-  if (!state.raiseCapped) {
-    const range = betRange(state, seat);
-    if (range.max > (state.streetCommitted[seat] ?? 0)) {
-      const highest = Math.max(0, ...Object.values(state.streetCommitted));
-      out.push(highest === 0 ? { t: "bet", to: range.min } : { t: "raise", to: range.min });
-    }
-  }
-
-  return out;
+  // Fold only where there is something to call (never a free fold, see
+  // [[no-free-choice-buttons]]), and a bet or raise listed once, at its
+  // minimum.
+  return legalBets(state, seat);
 }
 
 /**
- * Poker cannot validate by enumeration, so it does it by hand.
- *
- * `legalActions` offers `{t:"bet", to: range.min}` — ONE representative
- * of a continuous range, because an action bar needs a starting number
- * and a slider does the rest. Membership testing would therefore refuse
- * every bet but the minimum, which is why the other four games share
- * `validateByEnumeration` and this one does not.
- *
- * The case that made it necessary: `to` arrives off a socket as arbitrary
- * JSON. `Math.round("abc")` is `NaN`; `Math.max(min, Math.min(max, NaN))`
- * is `NaN`; and `if (added <= 0)` is FALSE for `NaN` — so `reduceBetOrRaise`
- * ran on through and wrote `NaN` into `stacks`, `streetCommitted` and
- * `totalCommitted`. One malformed bet turned the whole table's money into
- * `NaN` for the rest of the match. Clamping happens downstream and is not
- * a defence, because a non-number survives clamping.
+ * Poker cannot validate by enumeration: `legalActions` offers one bet out of
+ * a continuous range, so membership would refuse every size but the minimum.
+ * The shared `validateBet` checks the amount, which arrives off a socket as
+ * arbitrary JSON — a NaN that got through would turn every stack into NaN.
+ * A fraction is rounded first, as `reduce` rounds it.
  */
 export function validate(state: PokerState, seat: SeatId, action: PokerAction): string | null {
   const offered = legalActions(state, seat);
   if (offered.length === 0) return "not-your-turn";
-
-  const kinds = new Set(offered.map((a) => a.t));
-  if (!action || typeof action !== "object" || !kinds.has(action.t)) return "illegal-action";
-
-  if (action.t === "bet" || action.t === "raise") {
-    // `Number.isFinite` is the whole guard, and it has to come first:
-    // it rejects NaN, both infinities, and every non-number, which
-    // `>=`/`<=` comparisons silently pass through as false.
-    if (typeof action.to !== "number" || !Number.isFinite(action.to)) return "illegal-action";
-    const range = betRange(state, seat);
-    // Rounded before comparing, matching what `reduceBetOrRaise` will do
-    // with it — otherwise a fractional bet inside the range is accepted
-    // here and lands on a different number than the one validated.
-    const to = Math.round(action.to);
-    if (to < range.min || to > range.max) return "illegal-action";
+  if (!action || typeof action !== "object") return "illegal-action";
+  if (action.t === "show" || action.t === "muck") {
+    return offered.some((a) => a.t === action.t) ? null : "illegal-action";
   }
-
-  return null;
+  if (state.pendingShowdown) return "illegal-action";
+  const whole =
+    (action.t === "bet" || action.t === "raise") && typeof action.to === "number" && Number.isFinite(action.to)
+      ? { ...action, to: Math.round(action.to) }
+      : action;
+  return validateBet(state, seat, whole);
 }
 
 export function currentSeat(state: PokerState): SeatId | null {

@@ -131,8 +131,9 @@ const FLOORS: Record<GameId, Record<string, { state?: number; gesture?: number }
   chromaly: { play: { gesture: 0.8, state: 0.5 } },
   dominoes: { play: { gesture: 1, state: 0.9 } },
   // Chips move at the end of a street, so a bet is a state, not a gesture;
-  // a call or check that closes the street deals cards nobody has seen.
-  poker: { fold: { state: 0.85 }, bet: { state: 0.9 }, raise: { state: 0.8 } },
+  // a call or check that closes the street deals cards nobody has seen, and
+  // a fold that leaves one player ends the hand, which is never predicted.
+  poker: { fold: { state: 0.6 }, bet: { state: 0.9 }, raise: { state: 0.8 } },
   // Nothing hidden and nothing random: every move is the whole position.
   pokerchips: { fold: { state: 1 }, check: { state: 1 }, call: { state: 1 } },
   // The roll is the server's (`unpredictable`): its tumble starts on the press.

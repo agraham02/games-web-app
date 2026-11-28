@@ -1554,7 +1554,9 @@ and a game that does not ask for one is unchanged.
   game where taking a move back is fair: everything public, nothing random.
 
 Its betting is `games/_shared/holdemBetting.ts`, a cardless engine with the
-real short-all-in rule; digital Poker is meant to move onto it.
+real short-all-in rule, which digital Poker plays by too: a change to how
+betting works is made there, once. Digital Poker keeps its own betting panel
+(measured to sit under a felt); the two share the engine and `betPresets`.
 
 ## Adding a game
 
