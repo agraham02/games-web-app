@@ -40,7 +40,13 @@ import { playerViews as poker } from "./poker/table";
 import { playerViews as rummy } from "./rummy/table";
 import { playerViews as spades } from "./spades/table";
 
-const SEATS: Record<GameId, number> = {
+/**
+ * Every game drawn on the felt with seat pods. Poker Chips is not: its table
+ * is a plain list on a phone, with no rim and no pods to check.
+ */
+type PodGame = Exclude<GameId, "pokerchips">;
+
+const SEATS: Record<PodGame, number> = {
   spades: 4,
   dominoes: 4,
   poker: 6,
@@ -109,7 +115,7 @@ type Caller = (
   botFor?: (seat: SeatId) => boolean,
 ) => SeatView[];
 
-const CALLERS: Record<GameId, Caller> = {
+const CALLERS: Record<PodGame, Caller> = {
   dominoes: (v, state, _s, away, bot) => (dominoes as AnyFn)(viewFor(v, away, bot), state, fakeLive(state)),
   lrc: (v, state, _s, away, bot) => (lrc as AnyFn)(viewFor(v, away, bot), state, fakeLive(state)),
   poker: (v, state, _s, away, bot) => (poker as AnyFn)(viewFor(v, away, bot), state, fakeLive(state)),
@@ -146,7 +152,7 @@ function dealt(gameId: GameId, seats: number): unknown {
 }
 
 describe("seat pods", () => {
-  for (const gameId of Object.keys(SEATS) as GameId[]) {
+  for (const gameId of Object.keys(SEATS) as PodGame[]) {
     const seats = SEATS[gameId];
     for (let viewerSeat = 0; viewerSeat < seats; viewerSeat++) {
       it(`${gameId}: seat ${viewerSeat} gets a pod for everyone else and none for itself`, () => {
@@ -219,7 +225,7 @@ describe("a seat a bot has taken over", () => {
     expect(bot(1)).toBe(false);
   });
 
-  for (const gameId of Object.keys(SEATS) as GameId[]) {
+  for (const gameId of Object.keys(SEATS) as PodGame[]) {
     it(`${gameId}: carries the bot flag onto the pod`, () => {
       const seats = SEATS[gameId];
       const state = dealt(gameId, seats);
@@ -232,7 +238,7 @@ describe("a seat a bot has taken over", () => {
     });
   }
 
-  for (const gameId of Object.keys(SEATS) as GameId[]) {
+  for (const gameId of Object.keys(SEATS) as PodGame[]) {
     it(`${gameId}: carries the flag onto the pod`, () => {
       const seats = SEATS[gameId];
       const state = dealt(gameId, seats);
@@ -295,7 +301,7 @@ describe("standings, seen by somebody who is not playing", () => {
    * are adapted one by one rather than pretended to match.
    */
   type Row = { seat: number; name: string };
-  const ROWS: Record<GameId, (v: SeatId, state: unknown, seats: number) => Row[]> = {
+  const ROWS: Record<PodGame, (v: SeatId, state: unknown, seats: number) => Row[]> = {
     spades: (v, state, seats) =>
       (spadesStandings as AnyFn)(viewFor(v), state, fakeLive(state), CALLERS.spades(v, state, seats)),
     dominoes: (v, state, seats) =>
@@ -321,7 +327,7 @@ describe("standings, seen by somebody who is not playing", () => {
    * with you in it. Spades names a PAIR ("You & Bo"), because its rows
    * are teams rather than seats, which is why this is a substring test.
    */
-  const SAYS_YOU: Record<GameId, boolean> = {
+  const SAYS_YOU: Record<PodGame, boolean> = {
     spades: true,
     dominoes: true,
     poker: true,
@@ -333,7 +339,7 @@ describe("standings, seen by somebody who is not playing", () => {
     rummy: false,
   };
 
-  for (const gameId of Object.keys(ROWS) as GameId[]) {
+  for (const gameId of Object.keys(ROWS) as PodGame[]) {
     it(`${gameId}: gives a spectator no row of their own`, () => {
       const seats = SEATS[gameId];
       const state = dealt(gameId, seats);

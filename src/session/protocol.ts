@@ -29,7 +29,7 @@ import type { GameId, RawSettings } from "./registry";
 import type { Privacy, RoomCode, RoomError, SessionId, TurnTimer } from "./room";
 import type { ChatMessage, ChatMode } from "./chat";
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * Moving to another device: the phone asks for a code, the desktop types it.
@@ -137,6 +137,14 @@ export type ClientMessage =
    */
   | ({ t: "action"; action: unknown; n?: number; epoch?: string } & Addressed)
   | ({ t: "nextRound" } & Addressed)
+  /**
+   * A move for the table rather than a seat — the leader's (see
+   * `GameDefinition.admin`). Like `action`, its content is the game's
+   * business and is checked by the game, not here.
+   */
+  | ({ t: "admin"; action: unknown } & Addressed)
+  /** Takes back the table's last move, in a game that allows it. */
+  | ({ t: "undo" } & Addressed)
   /**
    * `sent` is the client's own clock, echoed straight back in the `pong`,
    * so the client can time the round trip — the only latency it needs to
@@ -274,8 +282,11 @@ export interface FrameView {
   roundWinningSeats: SeatId[] | null;
   /** Names by seat, so the table can label pods without a second lookup. */
   seatNames: Array<string | null>;
-  /** Which seats a bot is currently playing — drives the "away" pod treatment. */
+  /** Which seats a bot is currently playing — drives the "away" pod treatment.
+   * In a humans-only game nothing plays them: it is who is not connected. */
   botSeats: SeatId[];
+  /** In a game that allows undo: whether there is a move to take back. */
+  canUndo?: boolean;
   /**
    * The move that produced this frame, for a screen that needs to show
    * WHAT just happened rather than only its effect — LRC's dice overlay
@@ -370,6 +381,9 @@ export const MOVE_REFUSED_TEXT: Record<string, string> = {
   "round-over": "the round is already over",
   "no-game-running": "no game is running",
   "not-in-game": "you are not at the table",
+  "not-leader": "only the party leader can do that",
+  "player-is-here": "they are here — it is their move to make",
+  "nothing-to-undo": "there is nothing to undo",
 };
 
 /** The readable form of a refusal, falling back to something sayable. */
@@ -686,6 +700,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         : { t: "action", action: data.action, reqId };
     }
 
+    case "admin":
+      return { t: "admin", action: data.action, reqId };
+
     case "enterGame":
       return {
         t: "enterGame",
@@ -711,6 +728,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case "closeRoom":
     case "resume":
     case "nextRound":
+    case "undo":
       return { t: data.t, reqId };
 
     default:

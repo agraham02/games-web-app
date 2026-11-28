@@ -37,6 +37,7 @@ import {
   isIdle,
   isSeatLive,
   LOBBY_GRACE_MS,
+  lobbySeats,
   mayContinueRound,
   openSeats,
   seatOf,
@@ -660,8 +661,11 @@ export class RoomRuntime {
   ): void {
     this.stopSession();
     const definition = gameEntry(gameId).create(settings);
+    // A humans-only game (Poker Chips) is never played by anything but its
+    // people: no turn timer, and below, no bot taking over a dropped seat.
+    const humansOnly = gameEntry(gameId).humansOnly === true;
     this.previous = null;
-    this.turnMs = this.room.turnTimer.on ? this.room.turnTimer.seconds * 1000 : null;
+    this.turnMs = this.room.turnTimer.on && !humansOnly ? this.room.turnTimer.seconds * 1000 : null;
     this.timeouts.clear();
     this.timedOutTurn = null;
     this.sessionGameId = gameId;
@@ -691,7 +695,15 @@ export class RoomRuntime {
       // The live read that makes bot takeover instant. Asked fresh on every
       // turn, so a player dropping between two turns is picked up by a bot
       // on the very next one with nothing to reconcile.
-      isSeatLive: (seat) => isSeatLive(this.room, seat),
+      //
+      // Except in a humans-only game, where every seat answers "live" to the
+      // session, so it simply waits for the person. Their phone died; they
+      // did not leave the table, and a bot folding their hand would be
+      // folding the hand of somebody sitting right there. The leader can act
+      // for them (`submitAdmin`'s `actsFor`). The ROOM still knows who is
+      // connected — the frame's `botSeats` says so — only the session is
+      // told otherwise.
+      isSeatLive: humansOnly ? () => true : (seat) => isSeatLive(this.room, seat),
       // How long to wait before the NEXT bot turn is revealed: what the
       // last frame takes to play, plus the same beat offline has.
       //
@@ -771,7 +783,10 @@ export class RoomRuntime {
       session !== null &&
       !session.definition.isOver(state) &&
       Boolean(session.definition.isRoundOver?.(state));
-    if (!waiting) {
+    // A humans-only table deals at the dealer's pace: the next hand waits
+    // for the leader's Continue, however long the cards take to shuffle.
+    const humansOnly = this.sessionGameId !== null && gameEntry(this.sessionGameId).humansOnly === true;
+    if (!waiting || humansOnly) {
       this.clearAutoContinue();
       return;
     }
@@ -1048,6 +1063,7 @@ export class RoomRuntime {
       roundWinningSeats: resolveRoundWinningSeats(after),
       seatNames,
       botSeats,
+      ...(definition.undoable ? { canUndo: session.canUndo } : {}),
       lastAction: safeLastAction(frame.lastAction, truthAfter),
       ...this.moveTagsFor(viewer),
     };
@@ -1132,6 +1148,40 @@ export class RoomRuntime {
     return { ok: true };
   }
 
+
+  /**
+   * A move for the table rather than a seat — the leader's (see
+   * `GameDefinition.admin`). The leader's while they are at the table, and
+   * anyone seated's while they are not, exactly as dealing the next hand is
+   * (`mayContinueRound`): a table whose leader has wandered off must still
+   * be able to award a pot.
+   */
+  submitAdmin(session: SessionId, action: unknown): { ok: true } | { ok: false; error: string } {
+    const running = this.session;
+    if (!running) return { ok: false, error: "no-game-running" };
+    if (!running.definition.admin) return { ok: false, error: "illegal-action" };
+    if (!mayContinueRound(this.room, session)) return { ok: false, error: "not-leader" };
+    // Acting for a seat is only for somebody who is not here to act.
+    const forSeat = running.definition.admin.actsFor?.(running.snapshot(), action) ?? null;
+    if (forSeat !== null && isSeatLive(this.room, forSeat)) return { ok: false, error: "player-is-here" };
+    const result = running.submitAdmin(action);
+    if (!result.ok) return { ok: false, error: result.reason };
+    if (!result.animated) running.settled();
+    this.syncTurnClock();
+    return { ok: true };
+  }
+
+  /** Takes back the table's last move. Whoever may make a table move may. */
+  undo(session: SessionId): { ok: true } | { ok: false; error: string } {
+    const running = this.session;
+    if (!running) return { ok: false, error: "no-game-running" };
+    if (!running.definition.undoable) return { ok: false, error: "illegal-action" };
+    if (!mayContinueRound(this.room, session)) return { ok: false, error: "not-leader" };
+    if (!running.undo()) return { ok: false, error: "nothing-to-undo" };
+    running.settled();
+    this.syncTurnClock();
+    return { ok: true };
+  }
 
   nextRound(session: SessionId): boolean {
     if (!this.session) return false;
@@ -1222,7 +1272,7 @@ export class RoomRuntime {
         : [],
       gameId: room.gameId,
       settings: room.settings,
-      seats: room.seats,
+      seats: lobbySeats(room),
       difficulty: room.difficulty,
       gameRunning: game !== null,
       openSeats: openSeats(room),

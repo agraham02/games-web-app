@@ -29,11 +29,19 @@ export function SettleUp({
 }) {
   const mine = settlement.results.find((r) => r.session === you);
   const name = (session: SessionId, fallback: string) => (session === you ? "you" : fallback);
+  // Poker Chips is a cash game: it is always "ended early", by the leader,
+  // so it says what cashing out means rather than that anything stopped.
   const early = !settlement.finished
-    ? settlement.gameId === "poker"
+    ? settlement.gameId === "pokerchips"
+      ? "Cashed out: everyone's chips against what they bought in for. A hand still being played was called off."
+      : settlement.gameId === "poker"
       ? "The game was ended early: everyone keeps what they had, and a hand still being played was called off."
       : "The game was ended early: only the rounds played to the end count."
     : null;
+
+  // Why the numbers can be smaller than the chips say. Poker Chips has no
+  // bots: there it is chips nobody at the table answers for.
+  const isChips = settlement.gameId === "pokerchips";
 
   return (
     <section aria-label="Settle up" className={`flex w-full flex-col gap-3 ${className ?? ""}`}>
@@ -57,9 +65,11 @@ export function SettleUp({
 
       {settlement.payments.length === 0 ? (
         <p className="text-[13px] text-bone-300">
-          {settlement.botsLeftOut
-            ? "Nobody owes anybody — the money that changed hands went to or came from bots."
-            : "Everyone is even — nobody owes anything."}
+          {!settlement.botsLeftOut
+            ? "Everyone is even — nobody owes anything."
+            : isChips
+              ? "Nobody owes anybody — the chips no longer add up to what was bought in (a stack was edited, or a seat was left empty)."
+              : "Nobody owes anybody — the money that changed hands went to or came from bots."}
         </p>
       ) : (
         <ul className="flex flex-col gap-1.5">
@@ -91,7 +101,11 @@ export function SettleUp({
         <div className="flex flex-col gap-1 text-[11px] leading-snug text-bone-400">
           {early ? <p>{early}</p> : null}
           {settlement.botsLeftOut && settlement.payments.length > 0 ? (
-            <p>Money won from or lost to bots is left out, so this is only what people owe each other.</p>
+            <p>
+              {isChips
+                ? "The chips no longer add up to what was bought in (a stack was edited, or a seat was left empty), so the payments are scaled to fit."
+                : "Money won from or lost to bots is left out, so this is only what people owe each other."}
+            </p>
           ) : null}
         </div>
       ) : null}

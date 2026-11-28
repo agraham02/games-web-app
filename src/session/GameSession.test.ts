@@ -439,6 +439,7 @@ describe("legalActions as the submit gate", () => {
     spades: 4,
     dominoes: 4,
     poker: 6,
+    pokerchips: 4,
     lrc: 6,
     rummy: 4,
     bs: 4,
@@ -491,6 +492,10 @@ describe("legalActions as the submit gate", () => {
   }
 
   for (const gameId of GAME_IDS) {
+    // A humans-only game cannot play itself: a showdown waits for the
+    // leader, and nothing here is one. Its own suite drives the leader's
+    // moves (src/games/pokerchips/rules.test.ts).
+    if (GAMES[gameId].humansOnly) continue;
     it(`${gameId}: no seat may act that the game has not entitled`, () => {
       const entry = GAMES[gameId];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

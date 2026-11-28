@@ -48,6 +48,8 @@ function Thumb({ id, size }: { id: GameId; size: keyof typeof HEIGHT }) {
       return <CardFace card="D10" w={card} h={h} detail="index" ariaHidden />;
     case "poker":
       return <ChipFace colour="ruby" size={round} />;
+    case "pokerchips":
+      return <ChipFace colour="gold" size={round} />;
     case "lrc":
       return <DiceFace face="L" size={round} />;
     case "bs":
@@ -92,6 +94,7 @@ export const GAME_BLURBS: Record<GameId, string> = {
   spades: "Partners across the table. Bids, bags, and nil if you are feeling brave.",
   rummy: "Melds on the table, and a discard anybody at the table can race you for.",
   poker: "No-limit hold'em, with real side pots and a proper showdown.",
+  pokerchips: "Real cards on a real table: your phones are the chips, the pots and the dealer button.",
   lrc: "Three dice, three chips, and not one decision to make.",
   bs: "Claim the rank, lie about it, and see who doubts you before the next card goes down.",
   chromaly: "Match the colour or the number and empty your hand first — with every house rule you can think of, switched on or off.",

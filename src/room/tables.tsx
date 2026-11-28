@@ -27,6 +27,7 @@ import { ChromalyOnline } from "./tables/ChromalyOnline";
 import { DominoesOnline } from "./tables/DominoesOnline";
 import { LrcOnline } from "./tables/LrcOnline";
 import { MindMeldOnline } from "./tables/MindMeldOnline";
+import { PokerChipsOnline } from "./tables/PokerChipsOnline";
 import { PokerOnline } from "./tables/PokerOnline";
 import { RummyOnline } from "./tables/RummyOnline";
 import { SpadesOnline } from "./tables/SpadesOnline";
@@ -70,6 +71,7 @@ export type OnlineTableComponent = (props: OnlineTableProps) => React.ReactNode;
 export const TABLES: Partial<Record<GameId, OnlineTableComponent>> = {
   spades: SpadesOnline,
   poker: PokerOnline,
+  pokerchips: PokerChipsOnline,
   dominoes: DominoesOnline,
   lrc: LrcOnline,
   rummy: RummyOnline,

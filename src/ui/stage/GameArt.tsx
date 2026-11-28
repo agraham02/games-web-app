@@ -58,6 +58,14 @@ function arrangement(id: GameId): Placed[] {
         { x: 120, y: 132, rot: 0, el: <ChipFace colour="ruby" size={58} />, phase: 1.6 },
         { x: 168, y: 118, rot: 0, el: <ChipFace colour="neutral" size={58} />, phase: 0.2 },
       ];
+    case "pokerchips":
+      // Chips and nothing else: the cards are on the table, not in the app.
+      return [
+        { x: 30, y: 30, rot: 0, el: <ChipFace colour="gold" size={84} /> },
+        { x: 120, y: 18, rot: 0, el: <ChipFace colour="ruby" size={84} />, phase: 0.5 },
+        { x: 76, y: 104, rot: 0, el: <ChipFace colour="neutral" size={84} />, phase: 1 },
+        { x: 164, y: 96, rot: 0, el: <ChipFace colour="forest" size={70} />, phase: 1.5 },
+      ];
     case "dominoes":
       return [
         { x: 26, y: 40, rot: -18, el: tile("6-6") },

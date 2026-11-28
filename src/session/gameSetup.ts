@@ -463,6 +463,90 @@ const POKER: GameSetupSpec = {
   },
 };
 
+const POKER_CHIPS: GameSetupSpec = {
+  description:
+    "Play poker with a real deck of cards, and use your phones as the chips. The app keeps everyone's stack, the blinds, the bets and the side pots, and tells you whose turn it is. At a showdown, the room's leader taps who won.",
+  options: [
+    {
+      kind: "number",
+      key: "startingStack",
+      label: "Starting stack",
+      min: 100,
+      max: 100_000,
+      step: 100,
+      default: 1000,
+      unit: plural("chip", "chips"),
+    },
+    {
+      kind: "number",
+      key: "bigBlind",
+      label: "Big blind",
+      hint: (s) =>
+        `The small blind is half: ${Math.max(1, Math.round(((s.bigBlind as number) ?? 10) / 2))} chips.`,
+      min: 2,
+      max: 1000,
+      step: 2,
+      default: 10,
+      // Read in the lobby's folded summary: "10 big blind".
+      unit: () => "big blind",
+    },
+    {
+      kind: "number",
+      key: "ante",
+      label: "Ante",
+      hint: (s) =>
+        ((s.ante as number) ?? 0) > 0
+          ? "Everyone dealt in pays this into the pot before the blinds."
+          : "Off: no ante, only the blinds.",
+      min: 0,
+      max: 500,
+      step: 1,
+      default: 0,
+      unit: () => "ante",
+    },
+    {
+      kind: "toggle",
+      key: "rebuys",
+      label: "Rebuys",
+      hint: (s) => {
+        const stack = (s.startingStack as number) ?? 1000;
+        return s.rebuys === false
+          ? "Off: once you are out of chips, you are out. The last player with chips wins."
+          : `On: a player who runs out can buy another ${stack} chips between hands.`;
+      },
+      default: true,
+    },
+    {
+      // Real money, for the payments shown at the end (`settle.ts`). Rebuys
+      // are bought at the same price.
+      kind: "choice",
+      key: "buyIn",
+      label: "Buy-in",
+      hint: (s) => {
+        const cents = (s.buyIn as number) ?? 0;
+        const stack = (s.startingStack as number) ?? 1000;
+        return cents > 0
+          ? `Each ${stack} chips cost ${formatMoney(cents)}. At the end, the table shows who pays whom.`
+          : "Off: the chips are not worth money.";
+      },
+      choices: [
+        { value: 0, label: "Off" },
+        { value: 500, label: "$5" },
+        { value: 1000, label: "$10" },
+        { value: 2000, label: "$20" },
+        { value: 2500, label: "$25" },
+        { value: 5000, label: "$50" },
+        { value: 10000, label: "$100" },
+      ],
+      default: 0,
+      mode: "room",
+      volatile: true,
+    },
+  ],
+  // Every seat is a person: there are no bots to describe.
+  difficulty: null,
+};
+
 const LRC: GameSetupSpec = {
   description:
     "Roll, pass chips left and right, or lose them to the pot. Last player holding chips wins the round — win enough rounds and you take the match.",
@@ -890,6 +974,7 @@ export const GAME_SETUPS = {
   spades: SPADES,
   dominoes: DOMINOES,
   poker: POKER,
+  pokerchips: POKER_CHIPS,
   lrc: LRC,
   rummy: RUMMY,
   bs: BS,

@@ -889,5 +889,35 @@ export interface GameDefinition<S, A> {
    */
   isRoundOver?(state: S): boolean;
 
+  /**
+   * Moves that belong to the TABLE rather than to a seat — made by the
+   * room's leader, whoever's turn it is. Poker Chips is the reason: its
+   * cards are real, so only a person can say who won a showdown, and its
+   * housekeeping (a rebuy, a corrected stack, a pause) is nobody's turn.
+   *
+   * The action is `unknown` because it arrives as JSON off a socket and
+   * means nothing to the platform: `validate` is the only gate it passes,
+   * so it has to check shape as well as legality. The driver decides WHO
+   * may send one; the game decides what it does.
+   */
+  admin?: {
+    validate(state: S, action: unknown): string | null;
+    reduce(state: S, action: unknown): ReduceResult<S>;
+    /**
+     * The seat a move is made on behalf of, when it is one — a leader
+     * folding for a player whose phone died. The driver refuses it while
+     * that seat's person is connected: acting for somebody who is sitting
+     * right there, and able to act, is not the leader's call.
+     */
+    actsFor?(state: S, action: unknown): SeatId | null;
+  };
+
+  /**
+   * Whether the leader may take moves back (`GameSession.undo`). The
+   * session keeps the positions; the game only has to be one where taking
+   * a move back is fair — everything public, nothing random hidden in it.
+   */
+  undoable?: boolean;
+
   bots: Record<BotDifficulty, BotStrategy<S, A>>;
 }

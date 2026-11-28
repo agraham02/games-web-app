@@ -26,6 +26,7 @@ export function TableMenu({
   onCloseRoom,
   moveCode,
   onMoveCode,
+  seatNote = "Your seat is kept. A bot plays it until you come back.",
 }: {
   /** The room's code, for the invite. */
   code: string;
@@ -40,6 +41,9 @@ export function TableMenu({
   /** Moving to another device — see `MoveDevice`. */
   moveCode: MoveCodeState | null;
   onMoveCode: () => void;
+  /** What happens to your seat while you are gone. A humans-only game has
+   * no bot to play it. */
+  seatNote?: string;
 }) {
   return (
     <>
@@ -47,7 +51,7 @@ export function TableMenu({
       <Button onClick={onStepAway}>{spectator ? "Stop watching" : "Return to the lobby"}</Button>
       {spectator ? null : (
         <p className="text-center text-[11px] text-bone-500">
-          Your seat is kept. A bot plays it until you come back.
+          {seatNote}
         </p>
       )}
       <MoveDevice code={code} moveCode={moveCode} onRequest={onMoveCode} />
