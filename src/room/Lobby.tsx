@@ -129,7 +129,9 @@ function Card({
 
 const leaderName = (room: RoomView) =>
     room.members.find((m) => m.isLeader)?.name ?? "the party leader";
-const here = (room: RoomView) => room.members.filter((m) => m.connected).length;
+/** People here who would play: a table screen watches and is not dealt in. */
+const here = (room: RoomView) => room.members.filter((m) => m.connected && !m.screen).length;
+const connectedCount = (room: RoomView) => room.members.filter((m) => m.connected).length;
 /**
  * Whether this viewer holds a seat in the running game — one a bot is playing
  * while they are in the lobby, and which is theirs to walk back to. The seat
@@ -510,7 +512,7 @@ function TablePanel({ api }: { api: RoomApi }) {
             title="Table"
             aside={
                 <span className="text-xs text-bone-400">
-                    {here(room)} of {room.members.length} here
+                    {connectedCount(room)} of {room.members.length} here
                 </span>
             }
         >
@@ -588,6 +590,15 @@ function TablePanel({ api }: { api: RoomApi }) {
                     Pick a game to set up the seats.
                 </p>
             )}
+
+            {entry?.humansOnly && !room.gameRunning ? (
+                <Toggle
+                    label="This device is the table screen"
+                    hint="For a TV or a tablet on the table: it shows the pot, the blinds and every stack, and is not dealt in."
+                    checked={room.members.find((m) => m.session === room.you)?.screen === true}
+                    onChange={api.setScreen}
+                />
+            ) : null}
 
             {here(room) >= MIN_ROOM_PLAYERS ? null : (
                 <WaitingForPeople gameId={room.gameId} />

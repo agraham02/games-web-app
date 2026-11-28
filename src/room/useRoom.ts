@@ -186,6 +186,8 @@ export interface RoomApi {
   setTurnTimer: (change: { on?: boolean; seconds?: number }) => void;
   /** Leader only, between games. */
   setProfanityFilter: (on: boolean) => void;
+  /** This device as the table screen, between games: not dealt in. */
+  setScreen: (on: boolean) => void;
   send: (message: ClientMessage) => void;
 }
 
@@ -536,6 +538,7 @@ export function useRoom(): RoomApi {
       resumeSeat: () => send({ t: "resume" }),
       setTurnTimer: (change) => send({ t: "setTurnTimer", ...change }),
       setProfanityFilter: (on) => send({ t: "setProfanityFilter", on }),
+      setScreen: (on) => send({ t: "setScreen", on }),
     }),
     [
       phase,

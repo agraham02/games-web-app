@@ -113,6 +113,8 @@ export type ClientMessage =
   | ({ t: "setTurnTimer"; on?: boolean; seconds?: number } & Addressed)
   /** Leader only, between games: mask rude words in chat, and refuse them in Mind Meld. */
   | ({ t: "setProfanityFilter"; on: boolean } & Addressed)
+  /** Your own device, between games: a table screen that is not dealt in. */
+  | ({ t: "setScreen"; on: boolean } & Addressed)
   /** "I'm back" — after the turn timer handed your seat to a bot. */
   | ({ t: "resume" } & Addressed)
   /**
@@ -177,6 +179,8 @@ export interface MemberView {
   idle: boolean;
   /** Their connection is slow right now (see `LinkMonitor`). */
   weak: boolean;
+  /** A table screen: it watches, and is never dealt in (`isTableScreen`). */
+  screen: boolean;
 }
 
 export interface RoomView {
@@ -631,6 +635,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 
     case "setProfanityFilter":
       return typeof data.on === "boolean" ? { t: "setProfanityFilter", on: data.on, reqId } : null;
+
+    case "setScreen":
+      return typeof data.on === "boolean" ? { t: "setScreen", on: data.on, reqId } : null;
 
     case "bye":
       return { t: "bye" };

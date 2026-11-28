@@ -706,6 +706,8 @@ function toCommand(message: ClientMessage): RoomCommand | null {
       return { t: "setTurnTimer", on: message.on, seconds: message.seconds };
     case "setProfanityFilter":
       return { t: "setProfanityFilter", on: message.on };
+    case "setScreen":
+      return { t: "setScreen", on: message.on };
     case "resume":
       return { t: "resume" };
     default:

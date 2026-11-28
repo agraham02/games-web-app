@@ -35,11 +35,14 @@ import {
   connectedCount,
   holdsSeat,
   isIdle,
+  isKept,
   isSeatLive,
+  isTableScreen,
   LOBBY_GRACE_MS,
   lobbySeats,
   mayContinueRound,
   openSeats,
+  orderedMembers,
   seatOf,
   seatingOrder,
   seatingPlan,
@@ -568,7 +571,7 @@ export class RoomRuntime {
   /** Gone, with nothing waiting for them: the ones `LOBBY_GRACE_MS` is for. */
   private exposed(session: SessionId): boolean {
     const member = this.room.members[session];
-    return Boolean(member) && !member!.connected && !holdsSeat(this.room, session);
+    return Boolean(member) && !member!.connected && !isKept(this.room, session);
   }
 
   private maintainGrace(): void {
@@ -1264,9 +1267,11 @@ export class RoomRuntime {
     const isLeader = room.leader === session;
     const game = room.game;
 
-    // In seating order: the roster IS the seating plan (`seatingPlan`).
+    // In seating order: the roster IS the seating plan (`seatingPlan`), and
+    // the table screens, who have no place in it, come after.
     const plan = seatingPlan(room);
-    const members: MemberView[] = seatingOrder(room).map((m) => {
+    const screens = orderedMembers(room).filter((m) => isTableScreen(room, m.session));
+    const members: MemberView[] = [...seatingOrder(room), ...screens].map((m) => {
       const seat = seatOf(room, m.session);
       return {
         session: m.session,
@@ -1285,6 +1290,7 @@ export class RoomRuntime {
         // or the one the plan gives them for the next.
         team: teamOfSeat(room, game ? (seat ?? -1) : plan.indexOf(m.session)),
         isLeader: room.leader === m.session,
+        screen: isTableScreen(room, m.session),
       };
     });
 

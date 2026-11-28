@@ -18,8 +18,12 @@ import { GAMES, GAME_IDS, clampSeats, gameEntry } from "./registry";
 import {
   applyCommand,
   createRoom,
+  connectedPlayers,
   holdsSeat,
   isIdle,
+  isKept,
+  isTableScreen,
+  lobbySeats,
   isSeatLive,
   makeCode,
   mayContinueRound,
@@ -1009,5 +1013,61 @@ describe("who deals the next round", () => {
 
   it("belongs to nobody when no game is running", () => {
     expect(mayContinueRound(withMembers(["Bo"]), LEADER)).toBe(false);
+  });
+});
+
+describe("a table screen", () => {
+  /** Ada (leader), Sam and a TV, with Poker Chips chosen. */
+  function chipsRoom(): Room {
+    let r = withMembers(["Sam", "TV"]);
+    r = ok(r, { t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" }, { actor: LEADER });
+    return ok(r, { t: "setScreen", on: true }, { actor: "s-1" });
+  }
+
+  it("has no seat, and does not count as a player", () => {
+    const r = chipsRoom();
+    expect(isTableScreen(r, "s-1")).toBe(true);
+    expect(lobbySeats(r)).toBe(2);
+    expect(seatingPlan(r)).toEqual([LEADER, "s-0"]);
+    expect(connectedPlayers(r)).toBe(2);
+  });
+
+  it("goes to the table to watch it when the game starts", () => {
+    const r = ok(chipsRoom(), { t: "startGame" }, { actor: LEADER });
+    expect(r.game!.seatOwner).toEqual([LEADER, "s-0"]);
+    expect(r.game!.present).toContain("s-1");
+    expect(seatOf(r, "s-1")).toBeNull();
+  });
+
+  it("cannot make up the numbers", () => {
+    let r = chipsRoom();
+    r = ok(r, { t: "setScreen", on: true }, { actor: "s-0" });
+    const res = applyCommand(r, { t: "startGame" }, { actor: LEADER, now: 5 });
+    expect(res).toEqual({ ok: false, error: "needs-two-players" });
+  });
+
+  it("only means something in a game with a table screen", () => {
+    const r = spades(chipsRoom());
+    expect(isTableScreen(r, "s-1")).toBe(false);
+    expect(seatingPlan(r).filter(Boolean)).toContain("s-1");
+  });
+
+  it("is kept while its game is on, and gives up the lead at once", () => {
+    let r = chipsRoom();
+    r = ok(r, { t: "promote", session: "s-1" }, { actor: LEADER });
+    r = ok(r, { t: "startGame" }, { actor: "s-1" });
+    r = ok(r, { t: "setConnected", connected: false }, { actor: "s-1" });
+    expect(isKept(r, "s-1")).toBe(true);
+    expect(r.leader).not.toBe("s-1");
+    r = ok(r, { t: "endGame" }, { actor: r.leader });
+    expect(isKept(r, "s-1")).toBe(false);
+  });
+
+  it("is chosen between games, not during one", () => {
+    const r = ok(chipsRoom(), { t: "startGame" }, { actor: LEADER });
+    expect(applyCommand(r, { t: "setScreen", on: false }, { actor: "s-1", now: 9 })).toEqual({
+      ok: false,
+      error: "game-already-running",
+    });
   });
 });
