@@ -325,7 +325,9 @@ export function createRoom(opts: {
  */
 export function lobbySeats(room: Room): number {
   if (room.gameId && gameEntry(room.gameId).humansOnly) {
-    return clampSeats(room.gameId, room.settings, Object.keys(room.members).length);
+    // Capped at the most the game seats, never raised to its least: one
+    // person alone in the room is one row, not themselves and a bot.
+    return Math.min(gameEntry(room.gameId).maxSeats, Object.keys(room.members).length);
   }
   return room.seats;
 }

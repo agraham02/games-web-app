@@ -52,6 +52,9 @@ describe("Poker Chips in a room", () => {
     const ada = peerFor("ada");
     send(ada.peer, { t: "createRoom", name: "Ada" });
     const code = ada.conn.last("room")!.room.code;
+    // Alone in the room: one row, never a bot beside them.
+    send(ada.peer, { t: "selectGame", gameId: "pokerchips", settings: {}, seats: 6, difficulty: "steady" });
+    expect(ada.conn.last("room")!.room.seatPlan).toEqual([registry.sessionFor("ada")]);
     const bo = peerFor("bo");
     send(bo.peer, { t: "joinRoom", code, name: "Bo" });
     const cy = peerFor("cy");

@@ -99,7 +99,7 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
         </Button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         <PotBanner state={state} />
         <StatusLine
           state={state}
@@ -114,6 +114,7 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
       </div>
 
       <footer className="border-t border-bone-50/8 bg-felt-900/80 px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+        <div className="mx-auto w-full max-w-xl">
         {frame.isOver ? (
           <GameOver state={state} name={name} room={room} />
         ) : state.phase === "showdown" ? (
@@ -133,6 +134,7 @@ export function PokerChipsOnline({ api, room, frame, corner }: OnlineTableProps)
         ) : (
           <p className="py-2 text-center text-sm text-bone-400">You are watching.</p>
         )}
+        </div>
       </footer>
 
       {runsTable ? (
@@ -488,8 +490,9 @@ function HandOverPanel({
   onDeal: () => void;
   onRebuy: (seat: SeatId) => void;
 }) {
-  const result = state.result;
-  const won = result ? result.winningSeats.map((s) => `${name(s)} +${(result.net[s] ?? 0).toLocaleString()}`) : [];
+  // What each pot did, in the log's own words ("Bo won 340", "You and Bo
+  // split 20"): a net figure says +0 for a split, which tells nobody anything.
+  const won = state.log.filter((e) => e.hand === state.hand && e.k === "award").map((e) => logLine(e, name));
   const canDeal = dealable(state).length >= 2;
   const busted = Array.from({ length: state.seats }, (_, s) => s).filter((s) => (state.stacks[s] ?? 0) === 0);
 

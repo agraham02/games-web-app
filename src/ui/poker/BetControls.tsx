@@ -158,7 +158,8 @@ export function BetControls({
                 setArmed(false);
                 onAction({ t: "allIn" });
               }}
-              className={`${choice} col-span-2 ${armed ? "bg-warn/20 text-bone-50 ring-warn" : ""}`}
+              // Beside Raise when that leaves no gap, across the row when it does.
+              className={`${choice} ${[canFold, canCheck, canCall, true].filter(Boolean).length % 2 === 0 ? "col-span-2" : ""} ${armed ? "bg-warn/20 text-bone-50 ring-warn" : ""}`}
             >
               <span className="tnum">{armed ? `Tap again: all in for ${range.max.toLocaleString()}` : "All in"}</span>
             </button>
