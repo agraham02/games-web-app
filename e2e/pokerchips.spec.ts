@@ -38,9 +38,11 @@ async function joinByLink(page: Page, code: string, who: string) {
 }
 
 /**
- * Presses a betting button at a person's pace. A table screen ignores a
- * second press within half a second as a double tap, and a test is quick
- * enough to make one when a player is first to act on the next street.
+ * Presses a button that moves the table at a person's pace. A screen ignores
+ * a second such press within half a second as a double tap, and a test is
+ * quick enough to make one: when a player is first to act on the next street,
+ * and when the leader made the river's last check and pays the pot at once
+ * (which side of the random button Ada is on decides that).
  */
 async function press(page: Page, name: RegExp) {
   await page.waitForTimeout(600);
@@ -104,7 +106,7 @@ test.describe("Poker Chips", () => {
     // The showdown is the leader's to say.
     await expect(bo.getByText(/Ada is saying who won/)).toBeVisible();
     await ada.getByRole("button", { name: "Bo", exact: true }).click();
-    await ada.getByRole("button", { name: /^pay bo/i }).click();
+    await press(ada, /^pay bo/i);
     for (const page of [ada, tv]) await expect(page.getByText(/Bo won 20/).first()).toBeVisible();
 
     // A refresh comes straight back to the table, with the chips as they were.
